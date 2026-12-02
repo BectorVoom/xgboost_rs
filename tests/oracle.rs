@@ -4,7 +4,7 @@
 mod common;
 
 use common::{CASES, load_data, load_json, u32_array};
-use xgboost_rs::data::cuts::build_cuts;
+use xgboost_cubecl::data::cuts::build_cuts;
 
 /// Quantile cuts must match upstream exactly — every later stage is defined in
 /// terms of these bin boundaries, so any drift here compounds.
@@ -40,8 +40,8 @@ fn quantile_cuts_match_xgboost_exactly() {
             let (b, e) = (want_ptrs[f] as usize, want_ptrs[f + 1] as usize);
             let want_min = want_values[b];
             let want_cuts = &want_values[b + 1..e];
-            let got_cuts = &cuts.cut_values
-                [cuts.cut_ptrs[f] as usize..cuts.cut_ptrs[f + 1] as usize];
+            let got_cuts =
+                &cuts.cut_values[cuts.cut_ptrs[f] as usize..cuts.cut_ptrs[f + 1] as usize];
 
             assert_eq!(
                 cuts.min_values[f].to_bits(),

@@ -8,12 +8,12 @@
 
 use std::collections::BTreeSet;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, EvalMetric, GeneralParameters, GrowPolicy,
     LearningTaskParameters, MonotoneConstraint, Objective, SamplingMethod, TrainingParameters,
     TreeBoosterParameters, TreeMethod, VerboseEval, Verbosity,
 };
-use xgboost_rs::{Booster, DMatrix, api};
+use xgboost_cubecl::{Booster, DMatrix, api};
 
 /// Deterministic synthetic regression data with a usable signal in every
 /// column, so column sampling has something to change.
@@ -31,7 +31,10 @@ fn data(rows: usize, cols: usize) -> DMatrix {
         .map(|r| {
             let row = &x[r * cols..(r + 1) * cols];
             // Every feature contributes, with weights that fall off slowly.
-            row.iter().enumerate().map(|(c, v)| v * (1.0 / (c + 1) as f32)).sum::<f32>()
+            row.iter()
+                .enumerate()
+                .map(|(c, v)| v * (1.0 / (c + 1) as f32))
+                .sum::<f32>()
         })
         .collect();
 
@@ -59,7 +62,10 @@ fn params(tree: TreeBoosterParameters, rounds: u32) -> TrainingParameters {
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(tree),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning: LearningTaskParameters::default(),
         },
         num_boost_round: rounds,
@@ -86,7 +92,10 @@ fn train_error(params: &TrainingParameters, d: &DMatrix, evals: &[(&DMatrix, &st
 /// Every feature used as a split anywhere in the model.
 fn split_features(booster: &Booster) -> BTreeSet<u32> {
     let model: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
-    let trees = model["learner"]["gradient_booster"]["model"]["trees"].as_array().unwrap().clone();
+    let trees = model["learner"]["gradient_booster"]["model"]["trees"]
+        .as_array()
+        .unwrap()
+        .clone();
     let mut used = BTreeSet::new();
     for tree in trees {
         let left = tree["left_children"].as_array().unwrap();
@@ -110,7 +119,10 @@ fn split_share(booster: &Booster, features: &[u32]) -> f64 {
     if total == 0.0 {
         return 0.0;
     }
-    let hit: f64 = features.iter().filter_map(|f| counts.get(&format!("f{f}"))).sum();
+    let hit: f64 = features
+        .iter()
+        .filter_map(|f| counts.get(&format!("f{f}")))
+        .sum();
     hit / total
 }
 
@@ -135,7 +147,10 @@ fn subsample_changes_the_model_and_is_reproducible() {
     let full = train(&params(TreeBoosterParameters::default(), 4), &d);
 
     let sampled_params = params(
-        TreeBoosterParameters { subsample: 0.5, ..Default::default() },
+        TreeBoosterParameters {
+            subsample: 0.5,
+            ..Default::default()
+        },
         4,
     );
     let sampled = train(&sampled_params, &d);
@@ -147,7 +162,11 @@ fn subsample_changes_the_model_and_is_reproducible() {
 
     // The same seed gives the same model; a different seed does not.
     let again = train(&sampled_params, &d);
-    assert_eq!(sampled.save_model(), again.save_model(), "sampling must be reproducible");
+    assert_eq!(
+        sampled.save_model(),
+        again.save_model(),
+        "sampling must be reproducible"
+    );
 
     let mut other_seed = sampled_params.clone();
     other_seed.booster.learning.seed = 99;
@@ -164,12 +183,21 @@ fn subsample_still_predicts_every_row() {
     // whole matrix rather than only the drawn rows.
     let d = data(1000, 5);
     let booster = train(
-        &params(TreeBoosterParameters { subsample: 0.3, ..Default::default() }, 5),
+        &params(
+            TreeBoosterParameters {
+                subsample: 0.3,
+                ..Default::default()
+            },
+            5,
+        ),
         &d,
     );
     let preds = booster.predict(&d);
     assert_eq!(preds.len(), d.num_row());
-    assert!(preds.iter().all(|p| p.is_finite()), "every row must get a real prediction");
+    assert!(
+        preds.iter().all(|p| p.is_finite()),
+        "every row must get a real prediction"
+    );
     // And the fit still learns something.
     let baseline: f32 = d.info().labels.iter().sum::<f32>() / d.num_row() as f32;
     let err_model: f32 = preds
@@ -178,7 +206,10 @@ fn subsample_still_predicts_every_row() {
         .map(|(p, y)| (p - y).powi(2))
         .sum();
     let err_mean: f32 = d.info().labels.iter().map(|y| (baseline - y).powi(2)).sum();
-    assert!(err_model < err_mean, "a sampled fit must still beat the intercept");
+    assert!(
+        err_model < err_mean,
+        "a sampled fit must still beat the intercept"
+    );
 }
 
 #[test]
@@ -220,7 +251,13 @@ fn subsample_of_one_is_identical_to_no_sampling() {
     let d = data(500, 4);
     let a = train(&params(TreeBoosterParameters::default(), 3), &d);
     let b = train(
-        &params(TreeBoosterParameters { subsample: 1.0, ..Default::default() }, 3),
+        &params(
+            TreeBoosterParameters {
+                subsample: 1.0,
+                ..Default::default()
+            },
+            3,
+        ),
         &d,
     );
     assert_eq!(a.save_model(), b.save_model());
@@ -233,7 +270,13 @@ fn colsample_bytree_restricts_the_features_a_tree_can_use() {
     let d = data(2000, 10);
     // One feature per tree: each tree can split on exactly one column.
     let booster = train(
-        &params(TreeBoosterParameters { colsample_bytree: 0.1, ..Default::default() }, 1),
+        &params(
+            TreeBoosterParameters {
+                colsample_bytree: 0.1,
+                ..Default::default()
+            },
+            1,
+        ),
         &d,
     );
     assert_eq!(
@@ -244,10 +287,19 @@ fn colsample_bytree_restricts_the_features_a_tree_can_use() {
 
     // Over many trees the sampling still reaches more than one column.
     let many = train(
-        &params(TreeBoosterParameters { colsample_bytree: 0.1, ..Default::default() }, 20),
+        &params(
+            TreeBoosterParameters {
+                colsample_bytree: 0.1,
+                ..Default::default()
+            },
+            20,
+        ),
         &d,
     );
-    assert!(split_features(&many).len() > 1, "different trees should draw different columns");
+    assert!(
+        split_features(&many).len() > 1,
+        "different trees should draw different columns"
+    );
 }
 
 #[test]
@@ -256,11 +308,21 @@ fn colsample_bylevel_and_bynode_change_the_fit() {
     let base = train(&params(TreeBoosterParameters::default(), 3), &d);
 
     for tree in [
-        TreeBoosterParameters { colsample_bylevel: 0.4, ..Default::default() },
-        TreeBoosterParameters { colsample_bynode: 0.4, ..Default::default() },
+        TreeBoosterParameters {
+            colsample_bylevel: 0.4,
+            ..Default::default()
+        },
+        TreeBoosterParameters {
+            colsample_bynode: 0.4,
+            ..Default::default()
+        },
     ] {
         let sampled = train(&params(tree.clone(), 3), &d);
-        assert_ne!(base.save_model(), sampled.save_model(), "{tree:?} had no effect");
+        assert_ne!(
+            base.save_model(),
+            sampled.save_model(),
+            "{tree:?} had no effect"
+        );
     }
 }
 
@@ -284,7 +346,10 @@ fn the_column_ratios_compose() {
     );
     let used = split_features(&booster);
     assert!(!used.is_empty(), "the tree must still grow");
-    assert!(used.len() <= 5, "nothing outside the per-tree sample may be used: {used:?}");
+    assert!(
+        used.len() <= 5,
+        "nothing outside the per-tree sample may be used: {used:?}"
+    );
 }
 
 /// `feature_weights` steers *which* columns a sample keeps. Every column here
@@ -296,11 +361,21 @@ fn feature_weights_steer_the_column_sample() {
     let heavy: [u32; 3] = [1, 5, 9];
 
     let mut weighted = data(2000, COLS);
-    let w: Vec<f32> =
-        (0..COLS).map(|c| if heavy.contains(&(c as u32)) { 100.0 } else { 1.0 }).collect();
+    let w: Vec<f32> = (0..COLS)
+        .map(|c| {
+            if heavy.contains(&(c as u32)) {
+                100.0
+            } else {
+                1.0
+            }
+        })
+        .collect();
     weighted.set_feature_weights(&w).unwrap();
 
-    let tree = TreeBoosterParameters { colsample_bynode: 0.25, ..Default::default() };
+    let tree = TreeBoosterParameters {
+        colsample_bynode: 0.25,
+        ..Default::default()
+    };
     let p = params(tree, 6);
 
     let plain_share = split_share(&train(&p, &data(2000, COLS)), &heavy);
@@ -326,14 +401,26 @@ fn a_zero_feature_weight_all_but_removes_a_column() {
     w[0] = 0.0;
     d.set_feature_weights(&w).unwrap();
 
-    let tree = TreeBoosterParameters { colsample_bynode: 0.5, ..Default::default() };
+    let tree = TreeBoosterParameters {
+        colsample_bynode: 0.5,
+        ..Default::default()
+    };
     let p = params(tree, 6);
 
     let plain = split_share(&train(&p, &data(2000, COLS)), &[0]);
     let starved = split_share(&train(&p, &d), &[0]);
-    assert!(plain > 0.2, "the unweighted fit should favour column 0, got {plain:.2}");
-    assert!(starved < 0.02, "a zero-weight column should all but vanish, got {starved:.2}");
-    assert!(!split_features(&train(&p, &d)).is_empty(), "the fit must still grow trees");
+    assert!(
+        plain > 0.2,
+        "the unweighted fit should favour column 0, got {plain:.2}"
+    );
+    assert!(
+        starved < 0.02,
+        "a zero-weight column should all but vanish, got {starved:.2}"
+    );
+    assert!(
+        !split_features(&train(&p, &d)).is_empty(),
+        "the fit must still grow trees"
+    );
 }
 
 /// Weights are a *sampling* preference, so with nothing being sampled they can
@@ -343,7 +430,8 @@ fn a_zero_feature_weight_all_but_removes_a_column() {
 fn feature_weights_do_nothing_without_column_sampling() {
     let mut d = data(1000, 6);
     let plain = train(&params(TreeBoosterParameters::default(), 4), &data(1000, 6));
-    d.set_feature_weights(&[1.0, 50.0, 1.0, 50.0, 1.0, 50.0]).unwrap();
+    d.set_feature_weights(&[1.0, 50.0, 1.0, 50.0, 1.0, 50.0])
+        .unwrap();
     let weighted = train(&params(TreeBoosterParameters::default(), 4), &d);
     assert_eq!(plain.save_model(), weighted.save_model());
 }
@@ -351,9 +439,13 @@ fn feature_weights_do_nothing_without_column_sampling() {
 #[test]
 fn weighted_column_sampling_is_reproducible_and_seed_dependent() {
     let mut d = data(1000, 10);
-    d.set_feature_weights(&[1.0, 9.0, 2.0, 8.0, 3.0, 7.0, 4.0, 6.0, 5.0, 5.0]).unwrap();
+    d.set_feature_weights(&[1.0, 9.0, 2.0, 8.0, 3.0, 7.0, 4.0, 6.0, 5.0, 5.0])
+        .unwrap();
 
-    let tree = TreeBoosterParameters { colsample_bytree: 0.5, ..Default::default() };
+    let tree = TreeBoosterParameters {
+        colsample_bytree: 0.5,
+        ..Default::default()
+    };
     let p = params(tree, 5);
     assert_eq!(train(&p, &d).save_model(), train(&p, &d).save_model());
 
@@ -366,13 +458,25 @@ fn weighted_column_sampling_is_reproducible_and_seed_dependent() {
 fn malformed_feature_weights_are_rejected() {
     let mut d = data(100, 4);
 
-    let err = d.set_feature_weights(&[1.0, 1.0, 1.0]).unwrap_err().to_string();
+    let err = d
+        .set_feature_weights(&[1.0, 1.0, 1.0])
+        .unwrap_err()
+        .to_string();
     assert!(err.contains('4') && err.contains('3'), "{err}");
 
-    let err = d.set_feature_weights(&[1.0, -1.0, 1.0, 1.0]).unwrap_err().to_string();
-    assert!(err.contains("feature_weights") && err.contains('1'), "{err}");
+    let err = d
+        .set_feature_weights(&[1.0, -1.0, 1.0, 1.0])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("feature_weights") && err.contains('1'),
+        "{err}"
+    );
 
-    let err = d.set_feature_weights(&[1.0, 1.0, f32::NAN, 1.0]).unwrap_err().to_string();
+    let err = d
+        .set_feature_weights(&[1.0, 1.0, f32::NAN, 1.0])
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("feature_weights"), "{err}");
 
     // None of the rejections may have half-applied.
@@ -387,7 +491,10 @@ fn malformed_feature_weights_are_rejected() {
 #[test]
 fn column_sampling_is_reproducible_and_seed_dependent() {
     let d = data(1000, 12);
-    let tree = TreeBoosterParameters { colsample_bytree: 0.5, ..Default::default() };
+    let tree = TreeBoosterParameters {
+        colsample_bytree: 0.5,
+        ..Default::default()
+    };
     let p = params(tree, 5);
     assert_eq!(train(&p, &d).save_model(), train(&p, &d).save_model());
 
@@ -404,7 +511,11 @@ fn num_parallel_tree_grows_a_forest_per_round() {
     let rounds = 4;
     let booster = train(
         &params(
-            TreeBoosterParameters { num_parallel_tree: 3, subsample: 0.8, ..Default::default() },
+            TreeBoosterParameters {
+                num_parallel_tree: 3,
+                subsample: 0.8,
+                ..Default::default()
+            },
             rounds,
         ),
         &d,
@@ -446,7 +557,11 @@ fn parallel_trees_in_a_round_differ_from_each_other() {
         &d,
     );
     assert_eq!(booster.num_trees(), 2);
-    assert_ne!(leaves(&booster, 0), leaves(&booster, 1), "the two trees must not coincide");
+    assert_ne!(
+        leaves(&booster, 0),
+        leaves(&booster, 1),
+        "the two trees must not coincide"
+    );
 }
 
 // -------------------------------------------------------------- constraints --
@@ -455,7 +570,13 @@ fn parallel_trees_in_a_round_differ_from_each_other() {
 fn a_monotone_constraint_makes_predictions_monotone() {
     let d = wiggly_data(400);
     let unconstrained = train(
-        &params(TreeBoosterParameters { max_depth: 4, ..Default::default() }, 20),
+        &params(
+            TreeBoosterParameters {
+                max_depth: 4,
+                ..Default::default()
+            },
+            20,
+        ),
         &d,
     );
     let preds = unconstrained.predict(&d);
@@ -502,7 +623,16 @@ fn a_monotone_constraint_makes_predictions_monotone() {
 #[test]
 fn an_unconstrained_entry_leaves_a_feature_alone() {
     let d = data(1000, 3);
-    let base = train(&params(TreeBoosterParameters { max_depth: 3, ..Default::default() }, 5), &d);
+    let base = train(
+        &params(
+            TreeBoosterParameters {
+                max_depth: 3,
+                ..Default::default()
+            },
+            5,
+        ),
+        &d,
+    );
     let all_zero = train(
         &params(
             TreeBoosterParameters {
@@ -540,7 +670,9 @@ fn interaction_constraints_keep_features_out_of_each_others_subtrees() {
 
     // Walk every root-to-leaf path and check no path mixes the groups.
     let model: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
-    let trees = model["learner"]["gradient_booster"]["model"]["trees"].as_array().unwrap();
+    let trees = model["learner"]["gradient_booster"]["model"]["trees"]
+        .as_array()
+        .unwrap();
     let group_of = |f: u64| if f < 3 { 0 } else { 1 };
 
     for (t, tree) in trees.iter().enumerate() {
@@ -654,22 +786,33 @@ fn nthread_does_not_change_the_model() {
 #[test]
 fn seed_per_iteration_changes_the_rounds_but_stays_reproducible() {
     let d = data(1000, 6);
-    let tree = TreeBoosterParameters { subsample: 0.5, ..Default::default() };
+    let tree = TreeBoosterParameters {
+        subsample: 0.5,
+        ..Default::default()
+    };
     let mut fixed = params(tree.clone(), 5);
     fixed.booster.learning.seed = 4;
     let mut per_iter = params(tree, 5);
     per_iter.booster.learning.seed = 4;
     per_iter.booster.learning.seed_per_iteration = true;
 
-    assert_ne!(train(&fixed, &d).save_model(), train(&per_iter, &d).save_model());
-    assert_eq!(train(&per_iter, &d).save_model(), train(&per_iter, &d).save_model());
+    assert_ne!(
+        train(&fixed, &d).save_model(),
+        train(&per_iter, &d).save_model()
+    );
+    assert_eq!(
+        train(&per_iter, &d).save_model(),
+        train(&per_iter, &d).save_model()
+    );
 }
 
 #[test]
 fn scale_pos_weight_reaches_the_objective() {
     // Labels of exactly 1 are reweighted, which moves the intercept and the fit.
     let x: Vec<f32> = (0..200).map(|i| (i % 10) as f32).collect();
-    let y: Vec<f32> = (0..200).map(|i| if i % 2 == 0 { 1.0 } else { 0.0 }).collect();
+    let y: Vec<f32> = (0..200)
+        .map(|i| if i % 2 == 0 { 1.0 } else { 0.0 })
+        .collect();
     let mut d = DMatrix::from_dense(&x, 200, 1, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
 
@@ -701,7 +844,10 @@ fn every_configured_metric_is_reported() {
     let (_, history) = api::train(&p, &d, &[(&d, "train"), (&d, "valid")]).unwrap();
     assert_eq!(history.len(), 3);
     let names: Vec<&str> = history[0].iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["train-rmse", "train-rmse", "valid-rmse", "valid-rmse"]);
+    assert_eq!(
+        names,
+        ["train-rmse", "train-rmse", "valid-rmse", "valid-rmse"]
+    );
 }
 
 #[test]
@@ -712,7 +858,10 @@ fn the_default_metric_can_be_disabled() {
 
     let (_, history) = api::train(&p, &d, &[(&d, "train")]).unwrap();
     assert_eq!(history.len(), 2);
-    assert!(history[0].is_empty(), "no metric was configured, so none may be reported");
+    assert!(
+        history[0].is_empty(),
+        "no metric was configured, so none may be reported"
+    );
 
     // An explicit metric survives the flag, as it does upstream.
     p.booster.learning.eval_metric = vec![EvalMetric::Rmse];
@@ -726,16 +875,30 @@ fn early_stopping_halts_a_fit_that_stops_improving() {
     // A tiny learning rate on a fit already at its floor: after the first few
     // rounds the training metric stops moving.
     let mut p = params(
-        TreeBoosterParameters { eta: 1.0, max_depth: 8, ..Default::default() },
+        TreeBoosterParameters {
+            eta: 1.0,
+            max_depth: 8,
+            ..Default::default()
+        },
         50,
     );
     p.early_stopping_rounds = Some(2);
 
     let (booster, history) = api::train(&p, &d, &[(&d, "train")]).unwrap();
-    assert!(history.len() < 50, "early stopping should have fired, ran {} rounds", history.len());
-    assert_eq!(booster.boosted_rounds(), history.len(), "the model keeps every round it ran");
+    assert!(
+        history.len() < 50,
+        "early stopping should have fired, ran {} rounds",
+        history.len()
+    );
+    assert_eq!(
+        booster.boosted_rounds(),
+        history.len(),
+        "the model keeps every round it ran"
+    );
 
-    let best = booster.best_iteration().expect("early stopping records its best round");
+    let best = booster
+        .best_iteration()
+        .expect("early stopping records its best round");
     assert!(best < history.len());
     assert_eq!(booster.best_score().unwrap(), history[best][0].1);
     // Stopping happened `rounds` rounds after the best one.
@@ -745,7 +908,13 @@ fn early_stopping_halts_a_fit_that_stops_improving() {
 #[test]
 fn early_stopping_watches_the_last_metric_of_the_last_set() {
     let d = data(300, 4);
-    let mut p = params(TreeBoosterParameters { eta: 1.0, ..Default::default() }, 30);
+    let mut p = params(
+        TreeBoosterParameters {
+            eta: 1.0,
+            ..Default::default()
+        },
+        30,
+    );
     p.early_stopping_rounds = Some(3);
 
     let (booster, history) = api::train(&p, &d, &[(&d, "train"), (&d, "valid")]).unwrap();
@@ -766,7 +935,11 @@ fn early_stopping_can_be_told_to_maximise() {
 
     let (booster, history) = api::train(&p, &d, &[(&d, "train")]).unwrap();
     assert_eq!(booster.best_iteration(), Some(0));
-    assert_eq!(history.len(), 3, "two rounds without improvement after the first");
+    assert_eq!(
+        history.len(),
+        3,
+        "two rounds without improvement after the first"
+    );
 }
 
 #[test]
@@ -781,8 +954,12 @@ fn early_stopping_needs_something_to_watch() {
 #[test]
 fn a_fit_without_early_stopping_reports_no_best_round() {
     let d = data(100, 3);
-    let (booster, history) =
-        api::train(&params(TreeBoosterParameters::default(), 4), &d, &[(&d, "train")]).unwrap();
+    let (booster, history) = api::train(
+        &params(TreeBoosterParameters::default(), 4),
+        &d,
+        &[(&d, "train")],
+    )
+    .unwrap();
     assert_eq!(history.len(), 4);
     assert_eq!(booster.best_iteration(), None);
     assert_eq!(booster.best_score(), None);
@@ -796,8 +973,19 @@ fn unimplemented_algorithm_choices_are_rejected_not_ignored() {
 
     // Every tree method now trains; only a device this build has no code for
     // and the algorithm choices below are refused.
-    for method in [TreeMethod::Auto, TreeMethod::Hist, TreeMethod::Exact, TreeMethod::Approx] {
-        let p = params(TreeBoosterParameters { tree_method: method, ..Default::default() }, 1);
+    for method in [
+        TreeMethod::Auto,
+        TreeMethod::Hist,
+        TreeMethod::Exact,
+        TreeMethod::Approx,
+    ] {
+        let p = params(
+            TreeBoosterParameters {
+                tree_method: method,
+                ..Default::default()
+            },
+            1,
+        );
         api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{method} must train: {e}"));
     }
 
@@ -805,18 +993,18 @@ fn unimplemented_algorithm_choices_are_rejected_not_ignored() {
     // `tests/gpu_training.rs` checks it against the CPU fit; here it only has
     // to be accepted rather than refused.
     let mut gpu = params(TreeBoosterParameters::default(), 1);
-    gpu.booster.general.device = xgboost_rs::parameters::Device::cuda(0);
+    gpu.booster.general.device = xgboost_cubecl::parameters::Device::cuda(0);
     #[cfg(feature = "gpu")]
     {
         let outcome = api::train(&gpu, &d, &[]);
         // Unless the backend compiled in has no `f64`, in which case the split
         // arithmetic cannot run and the fit refuses by name — which is still
         // "rejected, not ignored", the thing this test is about.
-        if xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0)) {
+        if xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0)) {
             outcome.unwrap_or_else(|e| panic!("device=cuda must train: {e}"));
         } else {
             assert!(
-                matches!(outcome, Err(xgboost_rs::Error::NoF64Support)),
+                matches!(outcome, Err(xgboost_cubecl::Error::NoF64Support)),
                 "a backend without f64 must refuse device=cuda by name"
             );
         }
@@ -831,10 +1019,8 @@ fn unimplemented_algorithm_choices_are_rejected_not_ignored() {
 
     // SYCL has no updater in this build either way.
     let mut sycl = params(TreeBoosterParameters::default(), 1);
-    sycl.booster.general.device = xgboost_rs::parameters::Device::Sycl(
-        xgboost_rs::parameters::SyclKind::Gpu,
-        None,
-    );
+    sycl.booster.general.device =
+        xgboost_cubecl::parameters::Device::Sycl(xgboost_cubecl::parameters::SyclKind::Gpu, None);
     let err = train_error(&sycl, &d, &[]);
     assert!(err.contains("SYCL"), "{err}");
 }
@@ -863,7 +1049,13 @@ fn auto_and_hist_are_the_same_fit() {
     let d = data(500, 4);
     let auto = train(&params(TreeBoosterParameters::default(), 3), &d);
     let hist = train(
-        &params(TreeBoosterParameters { tree_method: TreeMethod::Hist, ..Default::default() }, 3),
+        &params(
+            TreeBoosterParameters {
+                tree_method: TreeMethod::Hist,
+                ..Default::default()
+            },
+            3,
+        ),
         &d,
     );
     assert_eq!(auto.save_model(), hist.save_model());
@@ -880,7 +1072,11 @@ fn sparse_threshold_changes_the_layout_but_not_the_model() {
     let x: Vec<f32> = (0..rows * cols)
         .map(|i| {
             let (r, c) = (i / cols, i % cols);
-            if (r * 7 + c) % (c + 2) == 0 { ((i * 31) % 89) as f32 / 89.0 } else { f32::NAN }
+            if (r * 7 + c) % (c + 2) == 0 {
+                ((i * 31) % 89) as f32 / 89.0
+            } else {
+                f32::NAN
+            }
         })
         .collect();
     let mut d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();

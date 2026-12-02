@@ -73,7 +73,11 @@ pub(crate) fn push_bool(out: &mut Vec<ConfigEntry>, key: &str, value: bool) {
 
 /// Append only when the option is set, so unset parameters keep XGBoost's
 /// default instead of being pinned to ours.
-pub(crate) fn push_opt(out: &mut Vec<ConfigEntry>, key: &str, value: Option<impl std::fmt::Display>) {
+pub(crate) fn push_opt(
+    out: &mut Vec<ConfigEntry>,
+    key: &str,
+    value: Option<impl std::fmt::Display>,
+) {
     if let Some(value) = value {
         push(out, key, value);
     }
@@ -81,7 +85,10 @@ pub(crate) fn push_opt(out: &mut Vec<ConfigEntry>, key: &str, value: Option<impl
 
 /// Append a float list in XGBoost's `ParamArray` syntax, e.g. `(0.1,0.5,0.9)`.
 pub(crate) fn push_f32_list(out: &mut Vec<ConfigEntry>, key: &str, values: &[f32]) {
-    let joined =
-        values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
+    let joined = values
+        .iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     push(out, key, format!("({joined})"));
 }

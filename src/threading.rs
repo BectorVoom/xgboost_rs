@@ -46,7 +46,9 @@ pub(crate) fn resolve(requested: usize) -> usize {
     if default > 0 {
         return default;
     }
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
 }
 
 /// The pool for `n` threads, created on first use.

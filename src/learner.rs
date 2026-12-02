@@ -208,8 +208,11 @@ impl Learner {
         // its type must describe the same column.
         if self.feature_names.is_empty() && self.feature_types.is_empty() {
             self.feature_names = info.feature_names.clone();
-            self.feature_types =
-                info.feature_types.iter().map(|t| t.as_str().to_owned()).collect();
+            self.feature_types = info
+                .feature_types
+                .iter()
+                .map(|t| t.as_str().to_owned())
+                .collect();
         }
 
         let n_groups = self.obj.num_output_group(info).max(1);
@@ -240,7 +243,8 @@ impl Learner {
 
         // `approx` needs to know whether re-sketching per round could ever
         // change the cuts, which only the objective can answer.
-        self.booster.set_constant_hessian(self.obj.has_constant_hessian());
+        self.booster
+            .set_constant_hessian(self.obj.has_constant_hessian());
         // Configure first: `process_type=update` empties the model here, and
         // the starting margin has to reflect what the booster holds *after*
         // that, not before.
@@ -249,7 +253,9 @@ impl Learner {
         // Whatever the booster still holds is part of the starting margin. For
         // a fresh fit that is nothing and this is exactly `init_margin`; for a
         // continued fit it is the inherited ensemble's prediction.
-        self.train_cache = self.booster.predict_margin(dtrain, &self.base_margin, self.all_trees());
+        self.train_cache = self
+            .booster
+            .predict_margin(dtrain, &self.base_margin, self.all_trees());
         self.configured = true;
         Ok(())
     }
@@ -262,7 +268,8 @@ impl Learner {
         self.ctx.seed_for_iteration(rounds);
         // DART drops trees *before* the gradients are taken, so the round fits
         // the residuals of a thinned ensemble.
-        self.booster.pre_boost(&mut self.ctx, dtrain, &mut self.train_cache);
+        self.booster
+            .pre_boost(&mut self.ctx, dtrain, &mut self.train_cache);
         let mut gpair: Vec<GradientPair> = Vec::new();
         // `LambdaRankObj::GetGradient` takes one draw from the session engine
         // before sampling its pairs, and only when it samples them. Taking it
@@ -275,14 +282,20 @@ impl Learner {
         // The whole round on the device where its shape allows; the host
         // round otherwise, with the host's predictions brought up to date
         // first in case device rounds preceded it.
-        if self.booster.device_round(&mut self.ctx, dtrain, &*self.obj, &mut self.train_cache)? {
+        if self
+            .booster
+            .device_round(&mut self.ctx, dtrain, &*self.obj, &mut self.train_cache)?
+        {
             return Ok(());
         }
         self.booster.sync_preds(&mut self.train_cache);
         let mut phases = crate::phases::RoundLog::start();
-        self.obj.get_gradient(&self.train_cache, dtrain.info(), iter, &mut gpair);
+        self.obj
+            .get_gradient(&self.train_cache, dtrain.info(), iter, &mut gpair);
         phases.mark("gradients");
-        let result = self.booster.do_boost(&mut self.ctx, dtrain, &gpair, &mut self.train_cache);
+        let result = self
+            .booster
+            .do_boost(&mut self.ctx, dtrain, &gpair, &mut self.train_cache);
         phases.mark("boost");
         phases.report("round");
         result
@@ -317,7 +330,10 @@ impl Learner {
     }
 
     fn eval_preds(&self, preds: &[f32], dmat: &DMatrix) -> Vec<(String, f64)> {
-        self.metrics.iter().map(|m| (m.name().to_owned(), m.eval(preds, dmat.info()))).collect()
+        self.metrics
+            .iter()
+            .map(|m| (m.name().to_owned(), m.eval(preds, dmat.info())))
+            .collect()
     }
 
     /// Every tree in the model, or an empty range for a linear booster.

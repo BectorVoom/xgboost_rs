@@ -36,10 +36,10 @@ use super::quantiser::{
 };
 use super::row_partitioner::{RowPartitioner, SegmentSplit};
 use super::{DeviceGpairs, DeviceRows, GradientPairInt64, PhaseLog};
-use crate::data::{DMatrix, MetaInfo as DMatrixInfo};
-use crate::objective::GradientPair;
 use crate::data::cuts::HistogramCuts;
+use crate::data::{DMatrix, MetaInfo as DMatrixInfo};
 use crate::error::Result;
+use crate::objective::GradientPair;
 use crate::rng::Mt19937;
 use crate::tree::column_sampler::ColumnSampler;
 use crate::tree::evaluator::{InteractionConstraints, SplitEvaluator, direction};
@@ -392,15 +392,20 @@ impl<R: Runtime> GpuHistGrower<R> {
         } else {
             (0..k)
                 .map(|t| {
-                    let column: Vec<GradientPair> =
-                        (0..self.n_rows).into_par_iter().map(|r| gpair[r * k + t]).collect();
+                    let column: Vec<GradientPair> = (0..self.n_rows)
+                        .into_par_iter()
+                        .map(|r| gpair[r * k + t])
+                        .collect();
                     DeviceGpairsF32::upload_objective(&self.client, &column)
                 })
                 .collect()
         };
         let (partitioner, leaf_segments) = self.grow_columns(columns, tree, rng)?;
         let ridx = partitioner.read();
-        Ok(GrownTree { ridx, leaf_segments })
+        Ok(GrownTree {
+            ridx,
+            leaf_segments,
+        })
     }
 
     /// A whole round on the device: the gradients of `kind` at the
@@ -418,13 +423,21 @@ impl<R: Runtime> GpuHistGrower<R> {
         rng: &mut Mt19937,
         weight: f32,
     ) -> Result<()> {
-        let round = self.round.as_ref().expect("device predictions are set up first");
+        let round = self
+            .round
+            .as_ref()
+            .expect("device predictions are set up first");
         let gpairs = round.gradients(&self.client, kind);
         let (partitioner, leaf_segments) = self.grow_columns(vec![gpairs], tree, rng)?;
         let segments: Vec<(u32, u32, u32, f32)> = leaf_segments
             .iter()
             .map(|&(nid, begin, len)| {
-                (partitioner.side_of(begin), begin, len, tree.leaf_value(nid)[0])
+                (
+                    partitioner.side_of(begin),
+                    begin,
+                    len,
+                    tree.leaf_value(nid)[0],
+                )
             })
             .collect();
         let round = self.round.as_mut().expect("set above");
@@ -438,7 +451,13 @@ impl<R: Runtime> GpuHistGrower<R> {
         match &mut self.round {
             Some(round) if !round.host_stale => round.upload_preds(&self.client, preds),
             Some(_) => {}
-            None => self.round = Some(super::objective::DeviceRound::new(&self.client, info, preds)),
+            None => {
+                self.round = Some(super::objective::DeviceRound::new(
+                    &self.client,
+                    info,
+                    preds,
+                ))
+            }
         }
     }
 
@@ -495,7 +514,8 @@ impl<R: Runtime> GpuHistGrower<R> {
         // device, and the upload is the `f32` pairs: the host quantiser's
         // passes plus its `i64` upload were 9 ms of a 30 ms round on a cloud
         // VM at 500 000 rows, 44 ms at a million.
-        let quantiser = GradientQuantiser::new_on_device(&self.client, &columns, self.n_rows as u64);
+        let quantiser =
+            GradientQuantiser::new_on_device(&self.client, &columns, self.n_rows as u64);
         self.to_float_grad = quantiser.to_floating_point.grad;
         self.to_float_hess = quantiser.to_floating_point.hess;
         let dev_gpairs: Vec<DeviceGpairs> = columns
@@ -505,8 +525,10 @@ impl<R: Runtime> GpuHistGrower<R> {
         // Exact in fixed point, so — unlike the CPU grower — there is no need
         // to choose between summing the first feature's bins and summing the
         // gradients. Both give this.
-        let target_sums: Vec<GradientPairInt64> =
-            dev_gpairs.iter().map(|d| sum_device_column(&self.client, d)).collect();
+        let target_sums: Vec<GradientPairInt64> = dev_gpairs
+            .iter()
+            .map(|d| sum_device_column(&self.client, d))
+            .collect();
         phases.mark("quantise+upload");
 
         let mut partitioner = RowPartitioner::<R>::all_rows(self.client.clone(), self.n_rows);
@@ -514,8 +536,14 @@ impl<R: Runtime> GpuHistGrower<R> {
         let mut num_leaves: i32 = 1;
         let mut leaf_segments: Vec<(usize, u32, u32)> = Vec::new();
 
-        let root =
-            self.init_root(&dev_gpairs, &target_sums, &evaluator, tree, rng, &partitioner)?;
+        let root = self.init_root(
+            &dev_gpairs,
+            &target_sums,
+            &evaluator,
+            tree,
+            rng,
+            &partitioner,
+        )?;
         phases.mark("root");
 
         let mut queue = ExpandQueue::new(self.param.grow_policy);
@@ -535,7 +563,11 @@ impl<R: Runtime> GpuHistGrower<R> {
                 let (left, right) = self.apply_split(entry, tree, &mut evaluator);
                 splits.push(self.segment_split(entry, tree));
                 if self.child_can_expand(entry, num_leaves) {
-                    expandable.push(Expandable { batch_pos: pos, left, right });
+                    expandable.push(Expandable {
+                        batch_pos: pos,
+                        left,
+                        right,
+                    });
                 }
             }
 
@@ -552,8 +584,11 @@ impl<R: Runtime> GpuHistGrower<R> {
                 let node = tree.nodes[entry.nid];
                 let n_left = left_counts[pos];
                 leaf_segments.push((node.left as usize, entry.seg_begin, n_left));
-                leaf_segments
-                    .push((node.right as usize, entry.seg_begin + n_left, entry.seg_len - n_left));
+                leaf_segments.push((
+                    node.right as usize,
+                    entry.seg_begin + n_left,
+                    entry.seg_len - n_left,
+                ));
             }
 
             let children = self.build_children(
@@ -612,10 +647,18 @@ impl<R: Runtime> GpuHistGrower<R> {
         let slot = (base * self.n_bins * self.n_targets) as u32;
         let rows = DeviceRows::slice(partitioner.ridx().clone(), 0, self.n_rows);
         for (t, gpairs) in dev_gpairs.iter().enumerate() {
-            self.engine.build_into(gpairs, &rows, &hist, hist_bins, slot + (t * self.n_bins) as u32);
+            self.engine.build_into(
+                gpairs,
+                &rows,
+                &hist,
+                hist_bins,
+                slot + (t * self.n_bins) as u32,
+            );
         }
 
-        let sum = target_sums.iter().fold(GradientPairInt64::default(), |a, b| a + *b);
+        let sum = target_sums
+            .iter()
+            .fold(GradientPairInt64::default(), |a, b| a + *b);
         let stats = self.decode(sum);
         let weight = evaluator.calc_weight(0, &self.param, &stats);
 
@@ -627,12 +670,16 @@ impl<R: Runtime> GpuHistGrower<R> {
             let weights: Vec<f32> = target_sums
                 .iter()
                 .map(|s| {
-                    self.param.learning_rate * evaluator.calc_weight(0, &self.param, &self.decode(*s))
+                    self.param.learning_rate
+                        * evaluator.calc_weight(0, &self.param, &self.decode(*s))
                 })
                 .collect();
             tree.set_leaf_vector(0, &weights);
             // `HistGrower::multi_gain`: every target's own regularised gain.
-            target_sums.iter().map(|s| evaluator.calc_gain(0, &self.param, &self.decode(*s))).sum()
+            target_sums
+                .iter()
+                .map(|s| evaluator.calc_gain(0, &self.param, &self.decode(*s)))
+                .sum()
         } else {
             tree.set_leaf(0, self.param.learning_rate * weight);
             evaluator.calc_gain(0, &self.param, &stats)
@@ -652,12 +699,19 @@ impl<R: Runtime> GpuHistGrower<R> {
             left_stats: GradStats::default(),
             right_stats: GradStats::default(),
             cat_bits: Vec::new(),
-            target_sums: if self.is_multi() { target_sums.to_vec() } else { Vec::new() },
+            target_sums: if self.is_multi() {
+                target_sums.to_vec()
+            } else {
+                Vec::new()
+            },
             left_target_sums: Vec::new(),
             right_target_sums: Vec::new(),
         };
         let evaluated = self.evaluate(&[entry], evaluator, rng)?;
-        Ok(evaluated.into_iter().next().expect("one node in, one node out"))
+        Ok(evaluated
+            .into_iter()
+            .next()
+            .expect("one node in, one node out"))
     }
 
     /// Evaluate a batch of nodes that share one histogram buffer.
@@ -736,7 +790,11 @@ impl<R: Runtime> GpuHistGrower<R> {
             // The batch's slots only: the buffer is an arena the batch
             // shares with others (`take_slots`).
             let lo = nodes.iter().map(|n| n.slot as usize).min().unwrap_or(0);
-            let hi = nodes.iter().map(|n| n.slot as usize + self.n_bins).max().unwrap_or(0);
+            let hi = nodes
+                .iter()
+                .map(|n| n.slot as usize + self.n_bins)
+                .max()
+                .unwrap_or(0);
             let all_bins = self.read_histogram(&hist, hist_bins, lo, hi - lo)?;
             for (i, node) in nodes.iter().enumerate() {
                 if cat_features[i].is_empty() {
@@ -783,7 +841,10 @@ impl<R: Runtime> GpuHistGrower<R> {
             .zip(candidates)
             .zip(cat_bits)
             .map(|((node, split), bits)| {
-                let left = GradientPairInt64 { grad: split.left_grad, hess: split.left_hess };
+                let left = GradientPairInt64 {
+                    grad: split.left_grad,
+                    hess: split.left_hess,
+                };
                 let right = node.sum - left;
                 ExpandEntry {
                     split,
@@ -842,16 +903,16 @@ impl<R: Runtime> GpuHistGrower<R> {
             .iter()
             .map(|c| {
                 let fidx = c.split_index();
-                (fidx, self.find_split_condition(fidx, c.split_value), c.default_left())
+                (
+                    fidx,
+                    self.find_split_condition(fidx, c.split_value),
+                    c.default_left(),
+                )
             })
             .collect();
-        let sums = self.split_eval.multi_child_sums(
-            &scan,
-            self.n_bins,
-            self.n_targets,
-            &inputs,
-            &splits,
-        );
+        let sums =
+            self.split_eval
+                .multi_child_sums(&scan, self.n_bins, self.n_targets, &inputs, &splits);
 
         Ok(nodes
             .iter()
@@ -861,7 +922,10 @@ impl<R: Runtime> GpuHistGrower<R> {
                 let pairs = &sums[i * self.n_targets..(i + 1) * self.n_targets];
                 let left_target_sums: Vec<GradientPairInt64> = pairs.iter().map(|p| p.0).collect();
                 let right_target_sums: Vec<GradientPairInt64> = pairs.iter().map(|p| p.1).collect();
-                let left = GradientPairInt64 { grad: split.left_grad, hess: split.left_hess };
+                let left = GradientPairInt64 {
+                    grad: split.left_grad,
+                    hess: split.left_hess,
+                };
                 debug_assert!(
                     split.loss_chg <= RT_EPS
                         || left
@@ -958,18 +1022,32 @@ impl<R: Runtime> GpuHistGrower<R> {
             let n_left = left_counts[e.batch_pos];
             let left_seg = (parent.seg_begin, n_left);
             let right_seg = (parent.seg_begin + n_left, parent.seg_len - n_left);
-            let left_sum =
-                GradientPairInt64 { grad: parent.split.left_grad, hess: parent.split.left_hess };
+            let left_sum = GradientPairInt64 {
+                grad: parent.split.left_grad,
+                hess: parent.split.left_hess,
+            };
             let right_sum = parent.sum - left_sum;
 
             // Build the child with the smaller hessian sum; subtract the other.
             let fewer_right = parent.right_stats.sum_hess < parent.left_stats.sum_hess;
-            let (build_slot, sub_slot) =
-                ((base + i * 2) as u32 * stride, (base + i * 2 + 1) as u32 * stride);
-            let left_side =
-                (e.left, left_seg, left_sum, parent.left_stats, &parent.left_target_sums);
-            let right_side =
-                (e.right, right_seg, right_sum, parent.right_stats, &parent.right_target_sums);
+            let (build_slot, sub_slot) = (
+                (base + i * 2) as u32 * stride,
+                (base + i * 2 + 1) as u32 * stride,
+            );
+            let left_side = (
+                e.left,
+                left_seg,
+                left_sum,
+                parent.left_stats,
+                &parent.left_target_sums,
+            );
+            let right_side = (
+                e.right,
+                right_seg,
+                right_sum,
+                parent.right_stats,
+                &parent.right_target_sums,
+            );
             let (build, subtract) = if fewer_right {
                 (right_side, left_side)
             } else {
@@ -1023,7 +1101,9 @@ impl<R: Runtime> GpuHistGrower<R> {
         let parent_hist = batch[expandable[0].batch_pos].hist.clone();
         let parent_bins = batch[expandable[0].batch_pos].hist_bins;
         debug_assert!(
-            expandable.iter().all(|e| batch[e.batch_pos].hist_bins == parent_bins),
+            expandable
+                .iter()
+                .all(|e| batch[e.batch_pos].hist_bins == parent_bins),
             "a batch's parents must share one histogram allocation"
         );
         //
@@ -1043,7 +1123,13 @@ impl<R: Runtime> GpuHistGrower<R> {
             let jobs: Vec<NodeHistJob> = if offset == 0 {
                 hist_jobs.clone()
             } else {
-                hist_jobs.iter().map(|j| NodeHistJob { slot: j.slot + offset, ..*j }).collect()
+                hist_jobs
+                    .iter()
+                    .map(|j| NodeHistJob {
+                        slot: j.slot + offset,
+                        ..*j
+                    })
+                    .collect()
             };
             if self.is_multi() {
                 self.engine.build_into_batch(
@@ -1147,7 +1233,14 @@ impl<R: Runtime> GpuHistGrower<R> {
 
         let node = tree.nodes[nid];
         let (left, right) = (node.left as usize, node.right as usize);
-        evaluator.add_split(nid, left, right, node.split_index, left_weight, right_weight);
+        evaluator.add_split(
+            nid,
+            left,
+            right,
+            node.split_index,
+            left_weight,
+            right_weight,
+        );
         self.constraints.split(nid, node.split_index, left, right);
         (left, right)
     }
@@ -1237,7 +1330,11 @@ impl<R: Runtime> GpuHistGrower<R> {
             let global_cond = self.find_split_condition(fidx, node.value);
             // `-1` (no matching cut) stays negative, so every present row goes
             // right and only the missing ones follow `default_left`.
-            if global_cond < 0 { -1 } else { global_cond - self.cuts.cut_ptrs[fidx as usize] as i64 }
+            if global_cond < 0 {
+                -1
+            } else {
+                global_cond - self.cuts.cut_ptrs[fidx as usize] as i64
+            }
         };
         SegmentSplit {
             begin: entry.seg_begin,
@@ -1245,13 +1342,20 @@ impl<R: Runtime> GpuHistGrower<R> {
             fidx,
             cond,
             default_left: node.default_left,
-            cat_bits: if entry.split.is_cat { entry.cat_bits.clone() } else { Vec::new() },
+            cat_bits: if entry.split.is_cat {
+                entry.cat_bits.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 
     /// Bin whose cut value equals the split threshold, or `-1`.
     fn find_split_condition(&self, fidx: u32, split_pt: f32) -> i64 {
-        let (lo, hi) = (self.cuts.cut_ptrs[fidx as usize], self.cuts.cut_ptrs[fidx as usize + 1]);
+        let (lo, hi) = (
+            self.cuts.cut_ptrs[fidx as usize],
+            self.cuts.cut_ptrs[fidx as usize + 1],
+        );
         for bound in lo..hi {
             if split_pt == self.cuts.cut_values[bound as usize] {
                 return bound as i64;
@@ -1262,7 +1366,10 @@ impl<R: Runtime> GpuHistGrower<R> {
 
     /// Fixed point back to the `f64` sums the split arithmetic runs on.
     fn decode(&self, g: GradientPairInt64) -> GradStats {
-        GradStats::new(g.grad as f64 * self.to_float_grad, g.hess as f64 * self.to_float_hess)
+        GradStats::new(
+            g.grad as f64 * self.to_float_grad,
+            g.hess as f64 * self.to_float_hess,
+        )
     }
 
     /// A buffer holding `slots` node histograms side by side, ready for the
@@ -1282,7 +1389,11 @@ impl<R: Runtime> GpuHistGrower<R> {
         }
         let slots = n.max(ARENA_SLOTS);
         let handle = self.zeroed_frontier(slots);
-        self.arena = Some(Arena { handle: handle.clone(), slots, next: n });
+        self.arena = Some(Arena {
+            handle: handle.clone(),
+            slots,
+            next: n,
+        });
         (handle, 0, slots)
     }
 
@@ -1292,7 +1403,10 @@ impl<R: Runtime> GpuHistGrower<R> {
         // A buffer nobody else holds, wide enough; a level's histograms are
         // read only through the handles its entries carry, so the pool's
         // being the sole holder is exactly "no longer in use".
-        let reused = self.frontiers.iter().find(|(cap, h)| *cap >= words && h.can_mut());
+        let reused = self
+            .frontiers
+            .iter()
+            .find(|(cap, h)| *cap >= words && h.can_mut());
         match reused {
             Some((_, h)) => {
                 let h = h.clone();

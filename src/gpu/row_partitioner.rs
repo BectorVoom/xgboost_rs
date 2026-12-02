@@ -186,7 +186,11 @@ fn scan_flags(s_flag: &mut SharedMemory<u32>, #[comptime] block: usize) {
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block as u32 {
         let d = off.read();
-        let add = if UNIT_POS_X >= d { s_flag[t - d as usize] } else { 0u32.into() };
+        let add = if UNIT_POS_X >= d {
+            s_flag[t - d as usize]
+        } else {
+            0u32.into()
+        };
         sync_cube();
         if UNIT_POS_X >= d {
             s_flag[t] += add;
@@ -365,7 +369,11 @@ pub fn count_tile_kernel(
 /// counts the right-going rows before it, in this tile and the tiles before.
 #[cube]
 fn scatter_slot(left: bool, begin: u32, base: u32, seg_left: u32, off: u32, rank: u32) -> u32 {
-    if left { begin + base + rank } else { begin + seg_left + (off - base) - rank }
+    if left {
+        begin + base + rank
+    } else {
+        begin + seg_left + (off - base) - rank
+    }
 }
 
 /// Write every row to its final slot; see [`scatter_slot`] for where that is.
@@ -463,11 +471,23 @@ pub fn scatter_tile_kernel(
             }
             sync_cube();
         }
-        let base = if coop { s_base[0usize] } else { base_acc.read() };
-        let n_left = if coop { s_total[0usize] } else { total_acc.read() };
+        let base = if coop {
+            s_base[0usize]
+        } else {
+            base_acc.read()
+        };
+        let n_left = if coop {
+            s_total[0usize]
+        } else {
+            total_acc.read()
+        };
         // One writer per segment: its first tile, and in the cooperative
         // shape that tile's first unit.
-        let reports = if coop { tile == first && UNIT_POS_X == 0u32 } else { tile == first };
+        let reports = if coop {
+            tile == first && UNIT_POS_X == 0u32
+        } else {
+            tile == first
+        };
         if reports {
             seg_left[s as usize] = n_left;
         }
@@ -478,7 +498,11 @@ pub fn scatter_tile_kernel(
             let t = UNIT_POS_X as usize;
 
             let live = off < len;
-            let row = if live { ridx[(begin + off) as usize] } else { 0u32.into() };
+            let row = if live {
+                ridx[(begin + off) as usize]
+            } else {
+                0u32.into()
+            };
             let left = if live {
                 goes_left(
                     gidx,
@@ -603,7 +627,11 @@ pub fn commit_tile_kernel(
 
 /// A `u32` buffer of at least `n` words, reused from `slot` when it is wide
 /// enough and reallocated (and remembered) otherwise.
-fn grown<R: Runtime>(client: &ComputeClient<R>, slot: &mut Option<(usize, Handle)>, n: usize) -> Handle {
+fn grown<R: Runtime>(
+    client: &ComputeClient<R>,
+    slot: &mut Option<(usize, Handle)>,
+    n: usize,
+) -> Handle {
     match slot {
         Some((cap, h)) if *cap >= n => h.clone(),
         _ => {
@@ -717,7 +745,10 @@ impl<R: Runtime> RowPartitioner<R> {
     }
 
     pub fn side_of(&self, pos: u32) -> u32 {
-        self.side.get(pos as usize).copied().unwrap_or(self.cur as u8) as u32
+        self.side
+            .get(pos as usize)
+            .copied()
+            .unwrap_or(self.cur as u8) as u32
     }
 
     /// Read the whole row index back, for tests and for the final leaf pass.
@@ -758,7 +789,11 @@ impl<R: Runtime> RowPartitioner<R> {
         // Cooperation width: a cube per tile where a barrier is cheap, a unit
         // per tile where it is not. See the module docs and `launch::cooperative`.
         let coop = launch::cooperative(c);
-        let block = if coop { launch::scan_block_1d(c, PART_BLOCK) } else { SERIAL_TILE_ROWS };
+        let block = if coop {
+            launch::scan_block_1d(c, PART_BLOCK)
+        } else {
+            SERIAL_TILE_ROWS
+        };
 
         // Tile table: every segment is cut into `ceil(len / block)` tiles, and
         // tiles of every segment are launched together so the top of the tree

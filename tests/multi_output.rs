@@ -7,11 +7,11 @@
 //! tests below pin the observable differences: the ensemble size, the leaf
 //! shape, and that both still learn.
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, GeneralParameters, LearningTaskParameters, MultiStrategy,
     Objective, TrainingParameters, TreeBoosterParameters, TreeMethod, VerboseEval, Verbosity,
 };
-use xgboost_rs::{Booster, DMatrix, api};
+use xgboost_cubecl::{Booster, DMatrix, api};
 
 /// Two-target regression where the targets share a driver and each has its own,
 /// so a shared split is useful but not sufficient.
@@ -41,7 +41,10 @@ fn params(tree: TreeBoosterParameters, rounds: u32) -> TrainingParameters {
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(tree),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning: LearningTaskParameters::default(),
         },
         num_boost_round: rounds,
@@ -51,7 +54,12 @@ fn params(tree: TreeBoosterParameters, rounds: u32) -> TrainingParameters {
 }
 
 fn strategy(s: MultiStrategy) -> TreeBoosterParameters {
-    TreeBoosterParameters::builder().multi_strategy(s).max_depth(4).eta(0.3).build().unwrap()
+    TreeBoosterParameters::builder()
+        .multi_strategy(s)
+        .max_depth(4)
+        .eta(0.3)
+        .build()
+        .unwrap()
 }
 
 fn train(p: &TrainingParameters, d: &DMatrix) -> Booster {
@@ -82,7 +90,12 @@ fn train_error(booster: &Booster, d: &DMatrix) -> f32 {
     let preds = booster.predict(d);
     let labels = &d.info().labels;
     assert_eq!(preds.len(), labels.len());
-    preds.iter().zip(labels).map(|(p, y)| (p - y).abs()).sum::<f32>() / labels.len() as f32
+    preds
+        .iter()
+        .zip(labels)
+        .map(|(p, y)| (p - y).abs())
+        .sum::<f32>()
+        / labels.len() as f32
 }
 
 /// The headline difference: a vector leaf means one tree per round instead of
@@ -94,7 +107,11 @@ fn a_vector_leaf_grows_one_tree_per_round_not_one_per_output() {
     let vector = train(&params(strategy(MultiStrategy::MultiOutputTree), 10), &d);
 
     assert_eq!(trees(&per_output).len(), 20, "two targets x ten rounds");
-    assert_eq!(trees(&vector).len(), 10, "one tree a round, covering both targets");
+    assert_eq!(
+        trees(&vector).len(),
+        10,
+        "one tree a round, covering both targets"
+    );
 }
 
 /// Each leaf of a vector-leaf tree carries one value per target, and the model
@@ -111,9 +128,14 @@ fn a_vector_leaf_tree_records_its_leaf_size() {
         let right = tree["right_children"].as_array().unwrap();
         let weights = tree["leaf_weights"].as_array().unwrap();
 
-        let leaves: Vec<usize> =
-            (0..left.len()).filter(|&i| left[i].as_i64().unwrap() < 0).collect();
-        assert_eq!(weights.len(), leaves.len() * 2, "one row per leaf, one value per target");
+        let leaves: Vec<usize> = (0..left.len())
+            .filter(|&i| left[i].as_i64().unwrap() < 0)
+            .collect();
+        assert_eq!(
+            weights.len(),
+            leaves.len() * 2,
+            "one row per leaf, one value per target"
+        );
 
         // Every leaf names a distinct row, and they are numbered in node order.
         for (row, &nid) in leaves.iter().enumerate() {
@@ -126,7 +148,10 @@ fn a_vector_leaf_tree_records_its_leaf_size() {
         // An internal node names a child, never a row.
         for i in 0..left.len() {
             if left[i].as_i64().unwrap() >= 0 {
-                assert!(right[i].as_i64().unwrap() > i as i64, "node {i} names a later child");
+                assert!(
+                    right[i].as_i64().unwrap() > i as i64,
+                    "node {i} names a later child"
+                );
             }
         }
     }
@@ -136,7 +161,10 @@ fn a_vector_leaf_tree_records_its_leaf_size() {
     let per_output = train(&params(strategy(MultiStrategy::OneOutputPerTree), 5), &d);
     for tree in trees(&per_output) {
         assert_eq!(tree["tree_param"]["size_leaf_vector"], "1");
-        assert!(tree.get("leaf_weights").is_none(), "a scalar tree carries no leaf array");
+        assert!(
+            tree.get("leaf_weights").is_none(),
+            "a scalar tree carries no leaf array"
+        );
     }
 }
 
@@ -145,11 +173,22 @@ fn a_vector_leaf_tree_records_its_leaf_size() {
 #[test]
 fn both_strategies_learn_every_target() {
     let d = multi_target_data(600);
-    for s in [MultiStrategy::OneOutputPerTree, MultiStrategy::MultiOutputTree] {
+    for s in [
+        MultiStrategy::OneOutputPerTree,
+        MultiStrategy::MultiOutputTree,
+    ] {
         let booster = train(&params(strategy(s), 40), &d);
         let preds = booster.predict(&d);
-        assert_eq!(preds.len(), d.num_row() * 2, "{s}: one prediction per (row, target)");
-        assert!(train_error(&booster, &d) < 0.1, "{s} did not fit: {}", train_error(&booster, &d));
+        assert_eq!(
+            preds.len(),
+            d.num_row() * 2,
+            "{s}: one prediction per (row, target)"
+        );
+        assert!(
+            train_error(&booster, &d) < 0.1,
+            "{s} did not fit: {}",
+            train_error(&booster, &d)
+        );
 
         // The two targets differ, so the predictions must too.
         let first: Vec<f32> = preds.iter().step_by(2).copied().collect();
@@ -166,7 +205,11 @@ fn a_vector_leaf_model_survives_a_save_and_load() {
     let text = fitted.save_model();
     let loaded = Booster::load_model(&text).unwrap();
 
-    assert_eq!(fitted.predict(&d), loaded.predict(&d), "a reloaded vector-leaf model must agree");
+    assert_eq!(
+        fitted.predict(&d),
+        loaded.predict(&d),
+        "a reloaded vector-leaf model must agree"
+    );
     assert_eq!(text, loaded.save_model(), "the round trip is stable");
 }
 
@@ -193,7 +236,9 @@ fn a_vector_leaf_fit_is_reproducible() {
 #[test]
 fn a_vector_leaf_covers_multiclass_outputs() {
     let rows = 450usize;
-    let x: Vec<f32> = (0..rows * 3).map(|i| ((i * 53) % 97) as f32 / 97.0).collect();
+    let x: Vec<f32> = (0..rows * 3)
+        .map(|i| ((i * 53) % 97) as f32 / 97.0)
+        .collect();
     let y: Vec<f32> = (0..rows).map(|r| (r % 3) as f32).collect();
     let mut d = DMatrix::from_dense(&x, rows, 3, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
@@ -202,13 +247,20 @@ fn a_vector_leaf_covers_multiclass_outputs() {
     p.booster.learning.objective = Objective::MultiSoftprob { num_class: 3 };
     let booster = train(&p, &d);
 
-    assert_eq!(trees(&booster).len(), 10, "one tree a round for all three classes");
+    assert_eq!(
+        trees(&booster).len(),
+        10,
+        "one tree a round for all three classes"
+    );
     let preds = booster.predict(&d);
     assert_eq!(preds.len(), rows * 3);
     // `multi:softprob` returns a distribution per row.
     for r in 0..rows {
         let total: f32 = preds[r * 3..(r + 1) * 3].iter().sum();
-        assert!((total - 1.0).abs() < 1e-4, "row {r} probabilities sum to {total}");
+        assert!(
+            (total - 1.0).abs() < 1e-4,
+            "row {r} probabilities sum to {total}"
+        );
     }
 }
 
@@ -217,7 +269,9 @@ fn a_vector_leaf_covers_multiclass_outputs() {
 #[test]
 fn a_single_output_fit_is_unchanged_by_the_strategy() {
     let rows = 300usize;
-    let x: Vec<f32> = (0..rows * 3).map(|i| ((i * 29) % 83) as f32 / 83.0).collect();
+    let x: Vec<f32> = (0..rows * 3)
+        .map(|i| ((i * 29) % 83) as f32 / 83.0)
+        .collect();
     let y: Vec<f32> = (0..rows).map(|r| x[r * 3]).collect();
     let mut d = DMatrix::from_dense(&x, rows, 3, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
@@ -251,8 +305,10 @@ fn the_other_tree_methods_are_refused_rather_than_ignored() {
     let d = multi_target_data(200);
     let tree = TreeBoosterParameters::builder()
         .multi_strategy(MultiStrategy::MultiOutputTree)
-        .updater([xgboost_rs::parameters::TreeUpdaterName::GrowQuantileHistMaker,
-                  xgboost_rs::parameters::TreeUpdaterName::Prune])
+        .updater([
+            xgboost_cubecl::parameters::TreeUpdaterName::GrowQuantileHistMaker,
+            xgboost_cubecl::parameters::TreeUpdaterName::Prune,
+        ])
         .max_depth(4)
         .build()
         .unwrap();
@@ -276,7 +332,11 @@ fn row_sampling_still_covers_every_output() {
     let preds = booster.predict(&d);
     assert_eq!(preds.len(), d.num_row() * 2);
     assert!(preds.iter().all(|v| v.is_finite()));
-    assert_eq!(booster.save_model(), train(&p, &d).save_model(), "sampling stays reproducible");
+    assert_eq!(
+        booster.save_model(),
+        train(&p, &d).save_model(),
+        "sampling stays reproducible"
+    );
 }
 
 /// `num_parallel_tree` still multiplies the round's trees — it is just that
@@ -292,5 +352,9 @@ fn num_parallel_tree_multiplies_vector_leaf_trees() {
         .build()
         .unwrap();
     let booster = train(&params(tree, 4), &d);
-    assert_eq!(trees(&booster).len(), 12, "three trees a round, four rounds");
+    assert_eq!(
+        trees(&booster).len(),
+        12,
+        "three trees a round, four rounds"
+    );
 }

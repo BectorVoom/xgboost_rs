@@ -93,7 +93,11 @@ pub fn bias_sums_kernel(
     let b = ABSOLUTE_POS as u32;
     let lo = b * block;
     if lo < n_rows {
-        let hi = if lo + block < n_rows { lo + block } else { n_rows };
+        let hi = if lo + block < n_rows {
+            lo + block
+        } else {
+            n_rows
+        };
         let sum_grad = RuntimeCell::<f64>::new(0.0f64);
         let sum_hess = RuntimeCell::<f64>::new(0.0f64);
         let r = RuntimeCell::<u32>::new(lo);
@@ -282,7 +286,15 @@ impl<R: Runtime> GpuLinear<R> {
             .unwrap_or(1);
         let scratch = client.empty(widest.max(1) * size_of::<f32>());
 
-        Self { client, pages, gpair, scratch, n_pairs, n_rows, n_groups }
+        Self {
+            client,
+            pages,
+            gpair,
+            scratch,
+            n_pairs,
+            n_rows,
+            n_groups,
+        }
     }
 
     /// Replace the resident gradients with this round's.
@@ -406,11 +418,7 @@ impl<R: Runtime> GpuLinear<R> {
 
 /// Add the per-block totals in block order, which is what makes this equal to
 /// the CPU's `reduce_blocks` rather than merely close to it.
-fn fold_blocks<R: Runtime>(
-    client: &ComputeClient<R>,
-    out: Handle,
-    n_blocks: usize,
-) -> (f64, f64) {
+fn fold_blocks<R: Runtime>(client: &ComputeClient<R>, out: Handle, n_blocks: usize) -> (f64, f64) {
     let bytes = client.read_one_unchecked(out);
     let partials: &[f64] = bytemuck::cast_slice(&bytes);
     let mut sum = (0.0f64, 0.0f64);

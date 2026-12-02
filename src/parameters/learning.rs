@@ -110,10 +110,18 @@ impl LambdaRankParameters {
 impl ToConfig for LambdaRankParameters {
     fn collect_config(&self, out: &mut Vec<ConfigEntry>) {
         push(out, "lambdarank_pair_method", self.pair_method);
-        push_opt(out, "lambdarank_num_pair_per_sample", self.num_pair_per_sample);
+        push_opt(
+            out,
+            "lambdarank_num_pair_per_sample",
+            self.num_pair_per_sample,
+        );
         push_bool(out, "lambdarank_unbiased", self.unbiased);
         push_bool(out, "lambdarank_normalization", self.normalization);
-        push_bool(out, "lambdarank_score_normalization", self.score_normalization);
+        push_bool(
+            out,
+            "lambdarank_score_normalization",
+            self.score_normalization,
+        );
         push(out, "lambdarank_bias_norm", self.bias_norm);
         push_bool(out, "ndcg_exp_gain", self.ndcg_exp_gain);
     }
@@ -127,7 +135,7 @@ impl ToConfig for LambdaRankParameters {
 /// `reg:squarederror`.
 ///
 /// ```
-/// use xgboost_rs::parameters::{Objective, ToConfig};
+/// use xgboost_cubecl::parameters::{Objective, ToConfig};
 ///
 /// let objective = Objective::RegTweedie { tweedie_variance_power: 1.2 };
 /// let config = objective.to_config_map();
@@ -261,7 +269,9 @@ impl Objective {
     /// `num_class`, for the multiclass objectives only.
     pub const fn num_class(&self) -> Option<u32> {
         match self {
-            Self::MultiSoftmax { num_class } | Self::MultiSoftprob { num_class } => Some(*num_class),
+            Self::MultiSoftmax { num_class } | Self::MultiSoftprob { num_class } => {
+                Some(*num_class)
+            }
             _ => None,
         }
     }
@@ -289,14 +299,23 @@ impl Objective {
             Self::RegExpectileError { expectile_alpha } => {
                 validate_alpha_list("expectile_alpha", expectile_alpha)?;
             }
-            Self::RegTweedie { tweedie_variance_power } => {
+            Self::RegTweedie {
+                tweedie_variance_power,
+            } => {
                 validate::half_open("tweedie_variance_power", *tweedie_variance_power, 1.0, 2.0)?;
             }
             Self::CountPoisson { max_delta_step } => {
                 validate::ge("max_delta_step", *max_delta_step, 0.0)?;
             }
-            Self::SurvivalAft { aft_loss_distribution_scale, .. } => {
-                validate::gt("aft_loss_distribution_scale", *aft_loss_distribution_scale, 0.0)?;
+            Self::SurvivalAft {
+                aft_loss_distribution_scale,
+                ..
+            } => {
+                validate::gt(
+                    "aft_loss_distribution_scale",
+                    *aft_loss_distribution_scale,
+                    0.0,
+                )?;
             }
             Self::MultiSoftmax { num_class } | Self::MultiSoftprob { num_class } => {
                 validate::ge("num_class", *num_class, 1)?;
@@ -317,7 +336,10 @@ fn validate_alpha_list(name: &'static str, alphas: &[f32]) -> Result<()> {
         validate::closed(name, *alpha, 0.0, 1.0)?;
     }
     if alphas.windows(2).any(|pair| pair[0] > pair[1]) {
-        return Err(Error::invalid(name, "values must be sorted in ascending order"));
+        return Err(Error::invalid(
+            name,
+            "values must be sorted in ascending order",
+        ));
     }
     Ok(())
 }
@@ -342,12 +364,20 @@ impl FromStr for Objective {
             "reg:logistic" => Self::RegLogistic,
             "reg:pseudohubererror" => Self::RegPseudoHuberError { huber_slope: 1.0 },
             "reg:absoluteerror" => Self::RegAbsoluteError,
-            "reg:quantileerror" => Self::RegQuantileError { quantile_alpha: Vec::new() },
-            "reg:expectileerror" => Self::RegExpectileError { expectile_alpha: Vec::new() },
+            "reg:quantileerror" => Self::RegQuantileError {
+                quantile_alpha: Vec::new(),
+            },
+            "reg:expectileerror" => Self::RegExpectileError {
+                expectile_alpha: Vec::new(),
+            },
             "reg:gamma" => Self::RegGamma,
-            "reg:tweedie" => Self::RegTweedie { tweedie_variance_power: 1.5 },
+            "reg:tweedie" => Self::RegTweedie {
+                tweedie_variance_power: 1.5,
+            },
             "reg:linear" => Self::RegLinear,
-            "count:poisson" => Self::CountPoisson { max_delta_step: 0.7 },
+            "count:poisson" => Self::CountPoisson {
+                max_delta_step: 0.7,
+            },
             "survival:cox" => Self::SurvivalCox,
             "survival:aft" => Self::SurvivalAft {
                 aft_loss_distribution: AftDistribution::Normal,
@@ -379,13 +409,20 @@ impl ToConfig for Objective {
             Self::RegExpectileError { expectile_alpha } => {
                 push_f32_list(out, "expectile_alpha", expectile_alpha)
             }
-            Self::RegTweedie { tweedie_variance_power } => {
-                push(out, "tweedie_variance_power", tweedie_variance_power)
-            }
+            Self::RegTweedie {
+                tweedie_variance_power,
+            } => push(out, "tweedie_variance_power", tweedie_variance_power),
             Self::CountPoisson { max_delta_step } => push(out, "max_delta_step", max_delta_step),
-            Self::SurvivalAft { aft_loss_distribution, aft_loss_distribution_scale } => {
+            Self::SurvivalAft {
+                aft_loss_distribution,
+                aft_loss_distribution_scale,
+            } => {
                 push(out, "aft_loss_distribution", aft_loss_distribution);
-                push(out, "aft_loss_distribution_scale", aft_loss_distribution_scale);
+                push(
+                    out,
+                    "aft_loss_distribution_scale",
+                    aft_loss_distribution_scale,
+                );
             }
             Self::MultiSoftmax { num_class } | Self::MultiSoftprob { num_class } => {
                 push(out, "num_class", num_class)
@@ -402,7 +439,7 @@ impl ToConfig for Objective {
 /// are values rather than strings that have to be spelled correctly.
 ///
 /// ```
-/// use xgboost_rs::parameters::EvalMetric;
+/// use xgboost_cubecl::parameters::EvalMetric;
 ///
 /// assert_eq!(EvalMetric::ErrorAt(0.7).to_string(), "error@0.7");
 /// let ndcg: EvalMetric = "ndcg@5-".parse().unwrap();
@@ -485,14 +522,15 @@ impl EvalMetric {
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::ErrorAt(threshold) => validate::closed("eval_metric", *threshold, 0.0, 1.0)?,
-            Self::TweedieNegLogLik(power) => {
-                validate::half_open("eval_metric", *power, 1.0, 2.0)?
-            }
+            Self::TweedieNegLogLik(power) => validate::half_open("eval_metric", *power, 1.0, 2.0)?,
             Self::Ams(threshold) => validate::ge("eval_metric", *threshold, 0.0)?,
             Self::Pre(Some(top_n)) => validate::ge("eval_metric", *top_n, 1)?,
-            Self::Ndcg { top_n: Some(top_n), .. } | Self::Map { top_n: Some(top_n), .. } => {
-                validate::ge("eval_metric", *top_n, 1)?
+            Self::Ndcg {
+                top_n: Some(top_n), ..
             }
+            | Self::Map {
+                top_n: Some(top_n), ..
+            } => validate::ge("eval_metric", *top_n, 1)?,
             Self::Custom(name) => {
                 if name.is_empty() {
                     return Err(Error::invalid("eval_metric", "custom metric name is empty"));
@@ -512,7 +550,12 @@ impl EvalMetric {
 }
 
 /// Render `base@n` / `base@n-` style names.
-fn fmt_ranking(f: &mut fmt::Formatter<'_>, base: &str, top_n: Option<u32>, minus: bool) -> fmt::Result {
+fn fmt_ranking(
+    f: &mut fmt::Formatter<'_>,
+    base: &str,
+    top_n: Option<u32>,
+    minus: bool,
+) -> fmt::Result {
     f.write_str(base)?;
     if let Some(top_n) = top_n {
         write!(f, "@{top_n}")?;
@@ -576,11 +619,13 @@ impl FromStr for EvalMetric {
 
         let float = |arg: Option<&str>| -> Result<f32> {
             let arg = arg.ok_or_else(|| bad(format!("`{name}` needs an `@<value>` argument")))?;
-            arg.parse::<f32>().map_err(|_| bad(format!("`{arg}` is not a number")))
+            arg.parse::<f32>()
+                .map_err(|_| bad(format!("`{arg}` is not a number")))
         };
         let top_n = |arg: Option<&str>| -> Result<Option<u32>> {
             arg.map(|arg| {
-                arg.parse::<u32>().map_err(|_| bad(format!("`{arg}` is not a positive integer")))
+                arg.parse::<u32>()
+                    .map_err(|_| bad(format!("`{arg}` is not a positive integer")))
             })
             .transpose()
         };
@@ -607,8 +652,14 @@ impl FromStr for EvalMetric {
             "auc" => no_arg(Self::Auc)?,
             "aucpr" => no_arg(Self::Aucpr)?,
             "pre" => Self::Pre(top_n(arg)?),
-            "ndcg" => Self::Ndcg { top_n: top_n(arg)?, minus },
-            "map" => Self::Map { top_n: top_n(arg)?, minus },
+            "ndcg" => Self::Ndcg {
+                top_n: top_n(arg)?,
+                minus,
+            },
+            "map" => Self::Map {
+                top_n: top_n(arg)?,
+                minus,
+            },
             "poisson-nloglik" => no_arg(Self::PoissonNegLogLik)?,
             "gamma-nloglik" => no_arg(Self::GammaNegLogLik)?,
             "cox-nloglik" => no_arg(Self::CoxNegLogLik)?,
@@ -645,7 +696,9 @@ impl<'de> Deserialize<'de> for EvalMetric {
             Ok(metric) => Ok(metric),
             Err(known_metric_error) => {
                 let custom = Self::Custom(text);
-                custom.validate().map_err(|_| serde::de::Error::custom(known_metric_error))?;
+                custom
+                    .validate()
+                    .map_err(|_| serde::de::Error::custom(known_metric_error))?;
                 Ok(custom)
             }
         }
@@ -871,8 +924,10 @@ mod tests {
         let config = Objective::MultiSoftprob { num_class: 5 }.to_config_map();
         assert_eq!(config["num_class"], "5");
 
-        let config =
-            Objective::RegQuantileError { quantile_alpha: vec![0.1, 0.5, 0.9] }.to_config_map();
+        let config = Objective::RegQuantileError {
+            quantile_alpha: vec![0.1, 0.5, 0.9],
+        }
+        .to_config_map();
         assert_eq!(config["quantile_alpha"], "(0.1,0.5,0.9)");
 
         // A squared-error fit never emits another objective's knobs.
@@ -883,19 +938,47 @@ mod tests {
     #[test]
     fn objective_parameters_are_validated() {
         assert!(
-            Objective::RegTweedie { tweedie_variance_power: 2.0 }.validate().is_err(),
+            Objective::RegTweedie {
+                tweedie_variance_power: 2.0
+            }
+            .validate()
+            .is_err(),
             "the variance power range is [1, 2)"
         );
-        assert!(Objective::RegTweedie { tweedie_variance_power: 1.0 }.validate().is_ok());
-        assert!(Objective::RegPseudoHuberError { huber_slope: 0.0 }.validate().is_err());
+        assert!(
+            Objective::RegTweedie {
+                tweedie_variance_power: 1.0
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            Objective::RegPseudoHuberError { huber_slope: 0.0 }
+                .validate()
+                .is_err()
+        );
         assert!(Objective::MultiSoftmax { num_class: 0 }.validate().is_err());
         assert!(
-            Objective::RegQuantileError { quantile_alpha: vec![0.9, 0.1] }.validate().is_err(),
+            Objective::RegQuantileError {
+                quantile_alpha: vec![0.9, 0.1]
+            }
+            .validate()
+            .is_err(),
             "alphas must be ascending"
         );
-        assert!(Objective::RegQuantileError { quantile_alpha: vec![] }.validate().is_err());
         assert!(
-            Objective::RegExpectileError { expectile_alpha: vec![1.5] }.validate().is_err(),
+            Objective::RegQuantileError {
+                quantile_alpha: vec![]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            Objective::RegExpectileError {
+                expectile_alpha: vec![1.5]
+            }
+            .validate()
+            .is_err(),
             "alphas must be in [0, 1]"
         );
     }
@@ -964,8 +1047,19 @@ mod tests {
 
     #[test]
     fn eval_metric_rejects_bad_spellings() {
-        for name in ["", "rmsee", "rmse@1", "tweedie-nloglik", "ams", "error@x", "ndcg@x"] {
-            assert!(name.parse::<EvalMetric>().is_err(), "should reject {name:?}");
+        for name in [
+            "",
+            "rmsee",
+            "rmse@1",
+            "tweedie-nloglik",
+            "ams",
+            "error@x",
+            "ndcg@x",
+        ] {
+            assert!(
+                name.parse::<EvalMetric>().is_err(),
+                "should reject {name:?}"
+            );
         }
         assert!(EvalMetric::Custom("my metric".into()).validate().is_err());
         assert!(EvalMetric::Custom("my-metric".into()).validate().is_ok());
@@ -976,14 +1070,25 @@ mod tests {
     fn repeated_eval_metrics_survive_the_map() {
         let params = LearningTaskParameters::builder()
             .objective(Objective::BinaryLogistic)
-            .eval_metric([EvalMetric::Logloss, EvalMetric::Auc, EvalMetric::ErrorAt(0.7)])
+            .eval_metric([
+                EvalMetric::Logloss,
+                EvalMetric::Auc,
+                EvalMetric::ErrorAt(0.7),
+            ])
             .build()
             .unwrap();
         assert_eq!(
-            params.to_config().iter().filter(|(k, _)| k == "eval_metric").count(),
+            params
+                .to_config()
+                .iter()
+                .filter(|(k, _)| k == "eval_metric")
+                .count(),
             3
         );
-        assert_eq!(params.to_config_map()["eval_metric"], "logloss,auc,error@0.7");
+        assert_eq!(
+            params.to_config_map()["eval_metric"],
+            "logloss,auc,error@0.7"
+        );
     }
 
     #[test]

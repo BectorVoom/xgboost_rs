@@ -14,11 +14,11 @@
 //! device rather than the portable wgpu backend).
 
 use std::time::Instant;
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, GrowPolicy, LearningTaskParameters, TrainingParameters,
     TreeBoosterParameters, VerboseEval,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// xorshift64*: a tiny deterministic generator so Rust and Python can agree on
 /// the dataset without shipping one.
@@ -102,7 +102,9 @@ fn parse_args() -> Args {
     let mut i = 0;
     while i < argv.len() {
         let value = || -> String {
-            argv.get(i + 1).cloned().unwrap_or_else(|| panic!("{} needs a value", argv[i]))
+            argv.get(i + 1)
+                .cloned()
+                .unwrap_or_else(|| panic!("{} needs a value", argv[i]))
         };
         match argv[i].as_str() {
             "--rows" => args.rows = value().parse().unwrap(),
@@ -167,7 +169,11 @@ fn make_data(args: &Args) -> DMatrix {
         let c = row[2 % args.features];
         let signal = if a.is_nan() { 0.0 } else { a * 2.0 }
             + if b.is_nan() { 0.0 } else { b * b * 3.0 }
-            + if c.is_nan() { 0.0 } else { (c > 0.5) as i32 as f32 };
+            + if c.is_nan() {
+                0.0
+            } else {
+                (c > 0.5) as i32 as f32
+            };
         y.push(signal + rng.next_f32() * 0.1);
     }
 
@@ -179,14 +185,17 @@ fn make_data(args: &Args) -> DMatrix {
 fn main() {
     let args = parse_args();
     if args.threads > 0 {
-        xgboost_rs::set_num_threads(args.threads);
+        xgboost_cubecl::set_num_threads(args.threads);
     }
 
     // Device initialisation overlaps the data build, as `import xgboost`
     // overlaps everything a Python script does before it fits.
+    #[cfg(feature = "gpu")]
     if args.prewarm {
-        xgboost_rs::gpu::warm_up(0);
+        xgboost_cubecl::gpu::warm_up(0);
     }
+    #[cfg(not(feature = "gpu"))]
+    let _ = args.prewarm;
     let t = Instant::now();
     let dtrain = make_data(&args);
     let build = t.elapsed();
@@ -213,9 +222,9 @@ fn main() {
                 ..Default::default()
             }),
             learning: LearningTaskParameters::default(),
-            general: xgboost_rs::parameters::GeneralParameters {
+            general: xgboost_cubecl::parameters::GeneralParameters {
                 device: args.device.parse().expect("device"),
-                verbosity: xgboost_rs::parameters::Verbosity::Silent,
+                verbosity: xgboost_cubecl::parameters::Verbosity::Silent,
                 ..Default::default()
             },
         },
@@ -235,7 +244,7 @@ fn main() {
         args.sparsity,
         args.subsample,
         args.colsample,
-        xgboost_rs::num_threads(),
+        xgboost_cubecl::num_threads(),
         args.device,
     );
     println!("data build: {:.3}s", build.as_secs_f64());
@@ -278,10 +287,11 @@ fn main() {
     if args.breakdown {
         // Setup splits into the quantile sketch and the binning pass.
         let t = Instant::now();
-        let cuts = xgboost_rs::data::cuts::build_cuts(&dtrain, args.max_bin).unwrap();
+        let cuts = xgboost_cubecl::data::cuts::build_cuts(&dtrain, args.max_bin).unwrap();
         let sketch = t.elapsed().as_secs_f64();
         let t = Instant::now();
-        let gi = xgboost_rs::data::gradient_index::build_gradient_index(&dtrain, &cuts).unwrap();
+        let gi =
+            xgboost_cubecl::data::gradient_index::build_gradient_index(&dtrain, &cuts).unwrap();
         let binning = t.elapsed().as_secs_f64();
         println!(
             "  cuts: {sketch:.3}s   binning: {binning:.3}s   index: {} MiB",
@@ -320,7 +330,10 @@ fn dump_dataset(d: &DMatrix, path: &str) {
     for v in &d.info().labels {
         buf.extend_from_slice(&v.to_le_bytes());
     }
-    std::fs::File::create(path).unwrap().write_all(&buf).unwrap();
+    std::fs::File::create(path)
+        .unwrap()
+        .write_all(&buf)
+        .unwrap();
 }
 
 /// Wall clock for a fit of exactly `rounds` rounds.

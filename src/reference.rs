@@ -30,7 +30,10 @@ impl Rng {
 pub fn random_gpairs(n: usize, seed: u64) -> Vec<GradientPair> {
     let mut rng = Rng(seed);
     (0..n)
-        .map(|_| GradientPair { grad: rng.next_f32(), hess: rng.next_f32().abs() })
+        .map(|_| GradientPair {
+            grad: rng.next_f32(),
+            hess: rng.next_f32().abs(),
+        })
         .collect()
 }
 
@@ -45,7 +48,9 @@ pub fn random_matrix(
 ) -> EllpackMatrix {
     assert!(sparsity == 0.0 || layout != EllpackLayout::Dense);
     let mut rng = Rng(seed);
-    let cut_ptrs: Vec<u32> = (0..=n_features as u32).map(|f| f * bins_per_feature).collect();
+    let cut_ptrs: Vec<u32> = (0..=n_features as u32)
+        .map(|f| f * bins_per_feature)
+        .collect();
     let null_value = match layout {
         EllpackLayout::Dense => u32::MAX,
         EllpackLayout::DenseCompressed => bins_per_feature,
@@ -87,8 +92,11 @@ pub fn cpu_histogram(
             let entry = (row - matrix.base_rowid) as usize * matrix.row_stride + f;
             let bin = matrix.gidx[entry];
             if matrix.is_dense() || bin != matrix.null_value {
-                let global_bin =
-                    if matrix.is_compressed() { bin + matrix.cut_ptrs[f] } else { bin };
+                let global_bin = if matrix.is_compressed() {
+                    bin + matrix.cut_ptrs[f]
+                } else {
+                    bin
+                };
                 hist[global_bin as usize] = hist[global_bin as usize] + gpair[row as usize];
             }
         }

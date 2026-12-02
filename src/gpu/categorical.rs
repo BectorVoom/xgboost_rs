@@ -43,7 +43,11 @@ pub fn replaces(gain: f32, fidx: u32, best_gain: f32, best_fidx: u32) -> bool {
     if !gain.is_finite() {
         return false;
     }
-    if best_fidx <= fidx { gain > best_gain } else { !(best_gain > gain) }
+    if best_fidx <= fidx {
+        gain > best_gain
+    } else {
+        !(best_gain > gain)
+    }
 }
 
 /// `common::UseOneHot`: dispatch `fidx`'s bins to one of the two algorithms,
@@ -219,7 +223,11 @@ fn enumerate_partition(
         let mut left = GradientPairInt64::default();
         let mut right = GradientPairInt64::default();
         for step in 0..n_bins - 1 {
-            let j = if forward { step } else { n_bins_feature - 1 - step };
+            let j = if forward {
+                step
+            } else {
+                n_bins_feature - 1 - step
+            };
             let cell = bins[sorted_idx[j]];
             if forward {
                 // Scanning up the order, the accumulated head goes right and
@@ -249,8 +257,11 @@ fn enumerate_partition(
                     // Forward: the first `step + 1` of the order go right.
                     // Backward: everything from `n_bins_feature - 1 - step`
                     // upwards is the left side, so the right side is the head.
-                    best_partition =
-                        Some(if forward { step + 1 } else { n_bins_feature - 1 - step });
+                    best_partition = Some(if forward {
+                        step + 1
+                    } else {
+                        n_bins_feature - 1 - step
+                    });
                 }
             }
         }
@@ -296,12 +307,25 @@ mod tests {
         let parent = pair(-10, 30);
         let cut_values = [0.0f32, 1.0, 2.0];
 
-        let (cand, bits) =
-            enumerate(&evaluator, &param, 0, 0, &cut_values, &bins, parent, 0.0, 1.0, 1.0);
+        let (cand, bits) = enumerate(
+            &evaluator,
+            &param,
+            0,
+            0,
+            &cut_values,
+            &bins,
+            parent,
+            0.0,
+            1.0,
+            1.0,
+        );
 
         assert!(cand.loss_chg > 0.0, "should find a positive-gain split");
         assert!(!bits.is_empty());
-        assert!(cat::check_bit(&bits, 1), "category 1 should be the isolated one");
+        assert!(
+            cat::check_bit(&bits, 1),
+            "category 1 should be the isolated one"
+        );
         assert!(!cat::check_bit(&bits, 0));
         assert!(!cat::check_bit(&bits, 2));
     }
@@ -309,13 +333,26 @@ mod tests {
     #[test]
     fn partition_is_used_once_the_category_count_passes_the_onehot_cutoff() {
         let evaluator = SplitEvaluator::new(&[], 1);
-        let param = TrainParam { max_cat_to_onehot: 2, ..Default::default() };
+        let param = TrainParam {
+            max_cat_to_onehot: 2,
+            ..Default::default()
+        };
         let bins: Vec<GradientPairInt64> = vec![pair(5, 10), pair(-5, 10), pair(5, 10)];
         let parent = pair(5, 30);
         let cut_values = [0.0f32, 1.0, 2.0];
 
-        let (cand, bits) =
-            enumerate(&evaluator, &param, 0, 0, &cut_values, &bins, parent, 0.0, 1.0, 1.0);
+        let (cand, bits) = enumerate(
+            &evaluator,
+            &param,
+            0,
+            0,
+            &cut_values,
+            &bins,
+            parent,
+            0.0,
+            1.0,
+            1.0,
+        );
         // Not asserting a specific split here, only that the partition path
         // (not one-hot) ran and produced a self-consistent candidate: a
         // positive gain always comes with a non-empty bit set.
@@ -325,13 +362,26 @@ mod tests {
     #[test]
     fn no_finite_gain_returns_no_candidate() {
         let evaluator = SplitEvaluator::new(&[], 1);
-        let param = TrainParam { min_child_weight: 1000.0, ..Default::default() };
+        let param = TrainParam {
+            min_child_weight: 1000.0,
+            ..Default::default()
+        };
         let bins = [pair(10, 1), pair(-10, 1)];
         let parent = pair(0, 2);
         let cut_values = [0.0f32, 1.0];
 
-        let (cand, bits) =
-            enumerate(&evaluator, &param, 0, 0, &cut_values, &bins, parent, 0.0, 1.0, 1.0);
+        let (cand, bits) = enumerate(
+            &evaluator,
+            &param,
+            0,
+            0,
+            &cut_values,
+            &bins,
+            parent,
+            0.0,
+            1.0,
+            1.0,
+        );
         assert_eq!(cand.loss_chg, 0.0);
         assert!(bits.is_empty());
     }

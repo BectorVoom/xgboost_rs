@@ -1,30 +1,30 @@
-//! Kernel tests against the CPU oracle in `xgboost_rs::reference`, mirroring
+//! Kernel tests against the CPU oracle in `xgboost_cubecl::reference`, mirroring
 //! the checks in `xgboost/tests/cpp/tree/gpu_hist/test_histogram.cu`.
 //!
 //! GPU histograms must match the sequential CPU sums *exactly* (i64 equality).
 
-use xgboost_rs::gpu::DefaultRuntime as R;
-use xgboost_rs::gpu::ellpack::{DeviceEllpack, EllpackLayout, natural_bits};
-use xgboost_rs::gpu::histogram::{
+use xgboost_cubecl::gpu::DefaultRuntime as R;
+use xgboost_cubecl::gpu::ellpack::{DeviceEllpack, EllpackLayout, natural_bits};
+use xgboost_cubecl::gpu::histogram::{
     HistogramBuilder, supports_atomic_add_u32, supports_native_i64_atomics,
 };
-use xgboost_rs::gpu::quantiser::{GradientQuantiser, quantise};
-use xgboost_rs::gpu::{GradientPair, GradientPairInt64};
-use xgboost_rs::reference::{cpu_histogram, random_gpairs, random_matrix};
+use xgboost_cubecl::gpu::quantiser::{GradientQuantiser, quantise};
+use xgboost_cubecl::gpu::{GradientPair, GradientPairInt64};
+use xgboost_cubecl::reference::{cpu_histogram, random_gpairs, random_matrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
 fn client() -> cubecl::prelude::ComputeClient<R> {
-    xgboost_rs::gpu::default_client(0)
+    xgboost_cubecl::gpu::default_client(0)
 }
 
 /// The split gain arithmetic, the quantiser and the linear solver are ports of
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
@@ -37,8 +37,10 @@ fn quantise_matches_host_reference() {
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
 
     let device = quantise::<R>(&client, &gpairs, &quantiser);
-    let host: Vec<GradientPairInt64> =
-        gpairs.iter().map(|g| quantiser.to_fixed_point(*g)).collect();
+    let host: Vec<GradientPairInt64> = gpairs
+        .iter()
+        .map(|g| quantiser.to_fixed_point(*g))
+        .collect();
 
     assert_eq!(device, host);
 }
@@ -69,8 +71,9 @@ fn quantise_preserves_positive_curvature() {
 fn multi_target_quantiser_leaves_room_for_the_summed_sums() {
     let n_rows = 4096;
     // Same magnitude in every column, which is the worst case for the bound.
-    let columns: Vec<Vec<GradientPair>> =
-        (0..8).map(|t| random_gpairs(n_rows, 17 + t as u64)).collect();
+    let columns: Vec<Vec<GradientPair>> = (0..8)
+        .map(|t| random_gpairs(n_rows, 17 + t as u64))
+        .collect();
     let views: Vec<&[GradientPair]> = columns.iter().map(Vec::as_slice).collect();
     let quantiser = GradientQuantiser::new_multi(&views, n_rows as u64);
 
@@ -82,18 +85,33 @@ fn multi_target_quantiser_leaves_room_for_the_summed_sums() {
             .fold(GradientPairInt64::default(), |a, b| a + b);
         // Checked, because the point of the bound is that this cannot wrap.
         total = GradientPairInt64 {
-            grad: total.grad.checked_add(sum.grad).expect("summed gradient overflowed i64"),
-            hess: total.hess.checked_add(sum.hess).expect("summed hessian overflowed i64"),
+            grad: total
+                .grad
+                .checked_add(sum.grad)
+                .expect("summed gradient overflowed i64"),
+            hess: total
+                .hess
+                .checked_add(sum.hess)
+                .expect("summed hessian overflowed i64"),
         };
     }
-    assert!(total.hess > 0, "the summed hessian must survive quantisation");
+    assert!(
+        total.hess > 0,
+        "the summed hessian must survive quantisation"
+    );
 
     // One column is exactly the scalar quantiser, so a single-target fit keeps
     // every bit it had.
     let single = GradientQuantiser::new(&columns[0], n_rows as u64);
     let from_multi = GradientQuantiser::new_multi(&views[..1], n_rows as u64);
-    assert_eq!(single.to_floating_point.grad, from_multi.to_floating_point.grad);
-    assert_eq!(single.to_floating_point.hess, from_multi.to_floating_point.hess);
+    assert_eq!(
+        single.to_floating_point.grad,
+        from_multi.to_floating_point.grad
+    );
+    assert_eq!(
+        single.to_floating_point.hess,
+        from_multi.to_floating_point.hess
+    );
 }
 
 fn run_histogram_case(layout: EllpackLayout, sparsity: f32, force_global: bool) {
@@ -107,16 +125,20 @@ fn run_histogram_case(layout: EllpackLayout, sparsity: f32, force_global: bool) 
     // A node containing every third row, as row partitioning would produce.
     let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
 
-    let built = HistogramBuilder::new(&client).force_global(force_global).build(&matrix);
+    let built = HistogramBuilder::new(&client)
+        .force_global(force_global)
+        .build(&matrix);
 
     // Global-memory accumulation is built on atomic adds. A runtime without
     // them has no such path, and says so rather than quietly building the
     // histogram some other way.
     if force_global && !supports_atomic_add_u32(&client) {
         assert!(
-            matches!(built, Err(xgboost_rs::Error::NoGlobalHistogramPath)),
+            matches!(built, Err(xgboost_cubecl::Error::NoGlobalHistogramPath)),
             "a runtime with no atomics must refuse force_global, got {}",
-            built.err().map_or("Ok(engine)".to_owned(), |e| e.to_string())
+            built
+                .err()
+                .map_or("Ok(engine)".to_owned(), |e| e.to_string())
         );
         return;
     }
@@ -167,7 +189,10 @@ fn histogram_many_feature_groups() {
     let quantised = quantise::<R>(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).collect();
 
-    let engine = HistogramBuilder::new(&client).shmem_bytes(1024).build(&matrix).unwrap();
+    let engine = HistogramBuilder::new(&client)
+        .shmem_bytes(1024)
+        .build(&matrix)
+        .unwrap();
     assert!(engine.uses_shared_memory());
 
     let gpu = engine.build(&quantised, &ridx).unwrap();
@@ -185,7 +210,10 @@ fn histogram_carry_propagation() {
     // All-negative gradients concentrate sign flips in every bin.
     let gpairs: Vec<GradientPair> = random_gpairs(n_rows, 23)
         .into_iter()
-        .map(|g| GradientPair { grad: -g.grad.abs(), hess: g.hess })
+        .map(|g| GradientPair {
+            grad: -g.grad.abs(),
+            hess: g.hess,
+        })
         .collect();
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
     let quantised = quantise::<R>(&client, &gpairs, &quantiser);
@@ -216,7 +244,11 @@ fn histogram_reads_every_packed_width() {
     ];
     for (sparsity, layout, bits) in cases {
         let matrix = random_matrix(n_rows, n_features, bins, sparsity, layout, 33);
-        assert!(natural_bits(&matrix) <= bits, "{layout:?} needs {} bits", natural_bits(&matrix));
+        assert!(
+            natural_bits(&matrix) <= bits,
+            "{layout:?} needs {} bits",
+            natural_bits(&matrix)
+        );
         let gpairs = random_gpairs(n_rows, 35);
         let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
         let quantised = quantise::<R>(&client, &gpairs, &quantiser);
@@ -224,7 +256,9 @@ fn histogram_reads_every_packed_width() {
 
         let ell = DeviceEllpack::upload_with_bits(&client, &matrix, bits);
         assert_eq!(ell.bits, bits);
-        let engine = HistogramBuilder::new(&client).build_shared(&matrix, &ell).unwrap();
+        let engine = HistogramBuilder::new(&client)
+            .build_shared(&matrix, &ell)
+            .unwrap();
         assert_eq!(
             engine.build(&quantised, &ridx).unwrap(),
             cpu_histogram(&matrix, &quantised, &ridx),
@@ -290,14 +324,19 @@ fn histogram_sparse_forces_global_when_bins_exceed_shmem() {
     let quantised = quantise::<R>(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
 
-    let built = HistogramBuilder::new(&client).shmem_bytes(4096).build(&matrix);
+    let built = HistogramBuilder::new(&client)
+        .shmem_bytes(4096)
+        .build(&matrix);
 
     // A runtime with no atomics privatises the whole histogram in global
     // memory, one copy per work item, so there is no budget to overflow: the
     // engine builds, and has to match the oracle like any other.
     if !supports_atomic_add_u32(&client) {
         let engine = built.unwrap();
-        assert!(engine.uses_shared_memory(), "private partials are the privatised path");
+        assert!(
+            engine.uses_shared_memory(),
+            "private partials are the privatised path"
+        );
         assert_eq!(
             engine.build(&quantised, &ridx).unwrap(),
             cpu_histogram(&matrix, &quantised, &ridx)
@@ -306,7 +345,10 @@ fn histogram_sparse_forces_global_when_bins_exceed_shmem() {
     }
 
     let engine = built.unwrap();
-    assert!(!engine.uses_shared_memory(), "sparse+overflow must use global path");
+    assert!(
+        !engine.uses_shared_memory(),
+        "sparse+overflow must use global path"
+    );
 
     let gpu = engine.build(&quantised, &ridx).unwrap();
     let cpu = cpu_histogram(&matrix, &quantised, &ridx);
@@ -369,7 +411,7 @@ fn builder_rejects_bad_shapes() {
     matrix.gidx.pop();
     assert!(matches!(
         HistogramBuilder::new(&client).build(&matrix),
-        Err(xgboost_rs::Error::MatrixShape { .. })
+        Err(xgboost_cubecl::Error::MatrixShape { .. })
     ));
 
     let matrix = random_matrix(16, 2, 4, 0.0, EllpackLayout::Dense, 1);
@@ -377,7 +419,10 @@ fn builder_rejects_bad_shapes() {
     let too_few = vec![GradientPairInt64::default(); 3];
     assert!(matches!(
         engine.upload_gpairs(&too_few),
-        Err(xgboost_rs::Error::GpairCount { expected: 16, got: 3 })
+        Err(xgboost_cubecl::Error::GpairCount {
+            expected: 16,
+            got: 3
+        })
     ));
 }
 
@@ -414,7 +459,10 @@ fn zeroed_handles_lengths_no_vector_width_divides() {
         let handle = engine.zeroed(words);
         let got: Vec<u32> = bytemuck::cast_slice(&client.read_one_unchecked(handle)).to_vec();
         assert_eq!(got.len(), words, "words={words}");
-        assert!(got.iter().all(|w| *w == 0), "words={words} not fully cleared");
+        assert!(
+            got.iter().all(|w| *w == 0),
+            "words={words} not fully cleared"
+        );
     }
 }
 
@@ -425,9 +473,9 @@ fn zeroed_handles_lengths_no_vector_width_divides() {
 /// wrong cell could still sum right by luck, a word cannot.
 #[test]
 fn device_binning_matches_the_host_ellpack() {
-    use xgboost_rs::DMatrix;
-    use xgboost_rs::data::cuts::build_cuts;
-    use xgboost_rs::gpu::ellpack::{build_ellpack, pack_bins};
+    use xgboost_cubecl::DMatrix;
+    use xgboost_cubecl::data::cuts::build_cuts;
+    use xgboost_cubecl::gpu::ellpack::{build_ellpack, pack_bins};
 
     let client = client();
     let (n_rows, n_cols) = (2011usize, 7usize);
@@ -456,19 +504,25 @@ fn device_binning_matches_the_host_ellpack() {
         let cuts = build_cuts(&dmat, 32).unwrap();
 
         let host = build_ellpack(&dmat, &cuts);
-        let values = xgboost_rs::gpu::sketch::DeviceValues::upload(&client, &dmat);
+        let values = xgboost_cubecl::gpu::sketch::DeviceValues::upload(&client, &dmat);
         let (dev, shape) = DeviceEllpack::bin_on_device(&client, &values, &cuts);
         assert_eq!(shape.layout, host.layout, "sparsity {sparsity}");
         assert_eq!(shape.null_value, host.null_value);
         assert_eq!(dev.dense, host.is_dense());
 
         let expect = pack_bins(&host.gidx, dev.bits);
-        let got: Vec<u32> = bytemuck::cast_slice(&client.read_one_unchecked(dev.gidx.clone())).to_vec();
+        let got: Vec<u32> =
+            bytemuck::cast_slice(&client.read_one_unchecked(dev.gidx.clone())).to_vec();
         // Whole chunks on the device, entries plus a pad on the host: the
         // data words are the comparison, not the tails.
         let n = expect.len() - 1;
         assert!(got.len() > n);
-        assert_eq!(&got[..n], &expect[..n], "row-major words at {} bits, sparsity {sparsity}", dev.bits);
+        assert_eq!(
+            &got[..n],
+            &expect[..n],
+            "row-major words at {} bits, sparsity {sparsity}",
+            dev.bits
+        );
 
         let mut transposed = vec![0u32; host.gidx.len()];
         for r in 0..n_rows {
@@ -477,8 +531,14 @@ fn device_binning_matches_the_host_ellpack() {
             }
         }
         let expect_t = pack_bins(&transposed, dev.bits);
-        let got_t: Vec<u32> = bytemuck::cast_slice(&client.read_one_unchecked(dev.gidx_t.clone())).to_vec();
-        assert_eq!(&got_t[..n], &expect_t[..n], "feature-major words at {} bits, sparsity {sparsity}", dev.bits);
+        let got_t: Vec<u32> =
+            bytemuck::cast_slice(&client.read_one_unchecked(dev.gidx_t.clone())).to_vec();
+        assert_eq!(
+            &got_t[..n],
+            &expect_t[..n],
+            "feature-major words at {} bits, sparsity {sparsity}",
+            dev.bits
+        );
     }
 }
 
@@ -498,9 +558,9 @@ fn device_sketch_matches_the_exact_cuts() {
 }
 
 fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize, n_cols: usize) {
-    use xgboost_rs::DMatrix;
-    use xgboost_rs::data::cuts::exact_cuts_from_sorted;
-    use xgboost_rs::gpu::sketch::{DeviceValues, applies, device_cuts};
+    use xgboost_cubecl::DMatrix;
+    use xgboost_cubecl::data::cuts::exact_cuts_from_sorted;
+    use xgboost_cubecl::gpu::sketch::{DeviceValues, applies, device_cuts};
 
     let mut seed = 0x2545_F491_4F6C_DD1Du64 ^ (n_rows as u64);
     let mut next = || {
@@ -515,7 +575,13 @@ fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize,
             let f = i % n_cols;
             match f {
                 // Continuous, both signs, with a few holes.
-                0 => if r % 50 == 0 { f32::NAN } else { ((r >> 16) % 100_000) as f32 / 977.0 - 51.0 },
+                0 => {
+                    if r % 50 == 0 {
+                        f32::NAN
+                    } else {
+                        ((r >> 16) % 100_000) as f32 / 977.0 - 51.0
+                    }
+                }
                 // Continuous, positive.
                 1 => ((r >> 8) % 1_000_003) as f32 * 1e-4,
                 // Heavy ties: a few dozen distinct values, more than max_bin.
@@ -526,7 +592,13 @@ fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize,
                 4 => f32::NAN,
                 // Mostly one value, so the rank grid repeats and the chain
                 // has to step to the next distinct value.
-                _ => if r % 1000 < 3 { ((r >> 24) % 5) as f32 + 1.0 } else { 0.0 },
+                _ => {
+                    if r % 1000 < 3 {
+                        ((r >> 24) % 5) as f32 + 1.0
+                    } else {
+                        0.0
+                    }
+                }
             }
         })
         .collect();
@@ -539,12 +611,18 @@ fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize,
     let got = device_cuts(client, &values, max_bin);
 
     for f in 0..n_cols {
-        let mut column: Vec<f32> =
-            (0..n_rows).map(|r| x[r * n_cols + f]).filter(|v| !v.is_nan()).collect();
+        let mut column: Vec<f32> = (0..n_rows)
+            .map(|r| x[r * n_cols + f])
+            .filter(|v| !v.is_nan())
+            .collect();
         column.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let expect = exact_cuts_from_sorted(&column, max_bin as usize);
         let (b, e) = (got.cut_ptrs[f] as usize, got.cut_ptrs[f + 1] as usize);
-        assert_eq!(&got.cut_values[b..e], &expect[..], "{n_rows}x{n_cols} feature {f}");
+        assert_eq!(
+            &got.cut_values[b..e],
+            &expect[..],
+            "{n_rows}x{n_cols} feature {f}"
+        );
         assert_eq!(got.min_values[f], f32::NEG_INFINITY);
     }
 }
@@ -554,12 +632,12 @@ fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize,
 /// added with a tree weight. Exact, as the host arithmetic is the same.
 #[test]
 fn device_prediction_update_matches_the_host() {
-    use xgboost_rs::gpu::objective::DeviceRound;
-    use xgboost_rs::gpu::tables::upload_vec;
+    use xgboost_cubecl::gpu::objective::DeviceRound;
+    use xgboost_cubecl::gpu::tables::upload_vec;
 
     let client = client();
     let n = 5000usize;
-    let info = xgboost_rs::data::MetaInfo {
+    let info = xgboost_cubecl::data::MetaInfo {
         num_row: n,
         num_col: 1,
         labels: (0..n).map(|i| (i % 7) as f32).collect(),
@@ -574,11 +652,21 @@ fn device_prediction_update_matches_the_host() {
     // second (a permutation of rows 0..4000).
     let perm0: Vec<u32> = (0..n as u32).rev().collect();
     let perm1: Vec<u32> = (0..n as u32)
-        .map(|i| if i < 1000 { 4000 + i } else { ((i - 1000) * 7919) % 4000 })
+        .map(|i| {
+            if i < 1000 {
+                4000 + i
+            } else {
+                ((i - 1000) * 7919) % 4000
+            }
+        })
         .collect();
     let b0 = upload_vec(&client, perm0.clone());
     let b1 = upload_vec(&client, perm1.clone());
-    let segments = [(1u32, 3000u32, 2000u32, 0.5f32), (0, 0, 1000, -1.25), (1, 1000, 2000, 0.125)];
+    let segments = [
+        (1u32, 3000u32, 2000u32, 0.5f32),
+        (0, 0, 1000, -1.25),
+        (1, 1000, 2000, 0.125),
+    ];
     let weight = 0.3f32;
     round.update_predictions(&client, [&b0, &b1], &segments, weight);
 

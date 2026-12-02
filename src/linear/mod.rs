@@ -165,9 +165,12 @@ impl GBLinear {
         }
         if self.pages.is_none() {
             let batch = self.param.max_row_perbatch.map(|r| r as usize);
-            self.pages = Some(crate::threading::install(|| CscPages::build(dtrain, batch, false)));
-            self.sum_instance_weight =
-                (0..dtrain.num_row()).map(|r| dtrain.info().weight(r) as f64).sum();
+            self.pages = Some(crate::threading::install(|| {
+                CscPages::build(dtrain, batch, false)
+            }));
+            self.sum_instance_weight = (0..dtrain.num_row())
+                .map(|r| dtrain.info().weight(r) as f64)
+                .sum();
         }
         Ok(())
     }
@@ -187,7 +190,8 @@ impl GBLinear {
         self.configure(dtrain)?;
 
         self.round_start_weight.clear();
-        self.round_start_weight.extend_from_slice(&self.model.weight);
+        self.round_start_weight
+            .extend_from_slice(&self.model.weight);
 
         if !self.check_convergence() {
             self.gpair.clear();
@@ -521,8 +525,7 @@ impl GBLinear {
     /// Raw margins for `dmat`: the intercept plus the linear terms.
     pub fn predict_margin(&self, dmat: &DMatrix, base_margin: &[f32]) -> Vec<f32> {
         let n_groups = self.model.num_output_group;
-        let mut preds =
-            crate::predictor::init_margin(dmat, base_margin, dmat.num_row(), n_groups);
+        let mut preds = crate::predictor::init_margin(dmat, base_margin, dmat.num_row(), n_groups);
         for r in 0..dmat.num_row() {
             let (idx, val) = dmat.row(r);
             for gid in 0..n_groups {
@@ -544,8 +547,7 @@ impl GBLinear {
     pub fn predict_contribution(&self, dmat: &DMatrix, base_margin: &[f32]) -> Vec<f32> {
         let n_groups = self.model.num_output_group;
         let width = self.model.num_feature + 1;
-        let margins =
-            crate::predictor::init_margin(dmat, base_margin, dmat.num_row(), n_groups);
+        let margins = crate::predictor::init_margin(dmat, base_margin, dmat.num_row(), n_groups);
         let mut out = vec![0.0f32; dmat.num_row() * n_groups * width];
         for r in 0..dmat.num_row() {
             let (idx, val) = dmat.row(r);
@@ -576,8 +578,9 @@ mod tests {
             ((state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32) / ((1u32 << 24) as f32)
         };
         let x: Vec<f32> = (0..n * 2).map(|_| next()).collect();
-        let y: Vec<f32> =
-            (0..n).map(|r| 2.0 * x[r * 2] - 3.0 * x[r * 2 + 1] + 1.0).collect();
+        let y: Vec<f32> = (0..n)
+            .map(|r| 2.0 * x[r * 2] - 3.0 * x[r * 2 + 1] + 1.0)
+            .collect();
         let mut d = DMatrix::from_dense(&x, n, 2, f32::NAN).unwrap();
         d.set_labels(&y).unwrap();
         (d, y)
@@ -588,7 +591,10 @@ mod tests {
         preds
             .iter()
             .zip(labels)
-            .map(|(p, y)| GradientPair { grad: p - y, hess: 1.0 })
+            .map(|(p, y)| GradientPair {
+                grad: p - y,
+                hess: 1.0,
+            })
             .collect()
     }
 
@@ -605,13 +611,21 @@ mod tests {
     }
 
     fn rmse(preds: &[f32], y: &[f32]) -> f32 {
-        (preds.iter().zip(y).map(|(p, t)| (p - t).powi(2)).sum::<f32>() / y.len() as f32).sqrt()
+        (preds
+            .iter()
+            .zip(y)
+            .map(|(p, t)| (p - t).powi(2))
+            .sum::<f32>()
+            / y.len() as f32)
+            .sqrt()
     }
 
     #[test]
     fn coordinate_descent_recovers_the_generating_weights() {
         let (booster, preds, y) = fit(
-            LinearBoosterParameters::builder().updater(LinearUpdater::CoordDescent).eta(0.5),
+            LinearBoosterParameters::builder()
+                .updater(LinearUpdater::CoordDescent)
+                .eta(0.5),
             200,
         );
         assert!(rmse(&preds, &y) < 1e-2, "rmse {}", rmse(&preds, &y));
@@ -624,7 +638,9 @@ mod tests {
     fn shotgun_fits_the_same_model_as_coordinate_descent() {
         let (a, pa, y) = fit(LinearBoosterParameters::builder().eta(0.5), 200);
         let (b, pb, _) = fit(
-            LinearBoosterParameters::builder().updater(LinearUpdater::CoordDescent).eta(0.5),
+            LinearBoosterParameters::builder()
+                .updater(LinearUpdater::CoordDescent)
+                .eta(0.5),
             200,
         );
         assert!(rmse(&pa, &y) < 1e-2);
@@ -651,7 +667,11 @@ mod tests {
                     .eta(0.5),
                 300,
             );
-            assert!(rmse(&preds, &y) < 0.2, "{updater}/{selector}: rmse {}", rmse(&preds, &y));
+            assert!(
+                rmse(&preds, &y) < 0.2,
+                "{updater}/{selector}: rmse {}",
+                rmse(&preds, &y)
+            );
         }
     }
 
@@ -692,14 +712,25 @@ mod tests {
         };
 
         let unpenalised = fit_with(0.0);
-        assert_ne!(unpenalised.model.weight_of(2, 0), 0.0, "without L1 the weak column is kept");
+        assert_ne!(
+            unpenalised.model.weight_of(2, 0),
+            0.0,
+            "without L1 the weak column is kept"
+        );
 
         // `alpha` is denormalised by the total row weight, so 0.05 over 200
         // rows is a threshold of 10 — above the weak column's gradient and far
         // below the strong one's.
         let penalised = fit_with(0.05);
-        assert_eq!(penalised.model.weight_of(2, 0), 0.0, "L1 zeroes the weak column outright");
-        assert!(penalised.model.weight_of(0, 0) > 1.0, "and leaves the strong one standing");
+        assert_eq!(
+            penalised.model.weight_of(2, 0),
+            0.0,
+            "L1 zeroes the weak column outright"
+        );
+        assert!(
+            penalised.model.weight_of(0, 0) > 1.0,
+            "and leaves the strong one standing"
+        );
     }
 
     #[test]
@@ -725,8 +756,10 @@ mod tests {
     #[test]
     fn the_prediction_cache_matches_a_fresh_prediction() {
         let (d, y) = linear_data(120);
-        let mut booster =
-            GBLinear::new(2, LinearBoosterParameters::builder().eta(0.4).build().unwrap());
+        let mut booster = GBLinear::new(
+            2,
+            LinearBoosterParameters::builder().eta(0.4).build().unwrap(),
+        );
         let mut ctx = Context::default();
         let mut preds = vec![0.0f32; d.num_row()];
         for _ in 0..30 {
@@ -742,8 +775,10 @@ mod tests {
     #[test]
     fn contributions_sum_to_the_prediction() {
         let (d, y) = linear_data(60);
-        let mut booster =
-            GBLinear::new(2, LinearBoosterParameters::builder().eta(0.5).build().unwrap());
+        let mut booster = GBLinear::new(
+            2,
+            LinearBoosterParameters::builder().eta(0.5).build().unwrap(),
+        );
         let mut ctx = Context::default();
         let mut preds = vec![0.0f32; d.num_row()];
         for _ in 0..40 {
@@ -754,14 +789,24 @@ mod tests {
         let margins = booster.predict_margin(&d, &[0.0]);
         for r in 0..d.num_row() {
             let sum: f32 = contribs[r * 3..(r + 1) * 3].iter().sum();
-            assert!((sum - margins[r]).abs() < 1e-4, "row {r}: {sum} vs {}", margins[r]);
+            assert!(
+                (sum - margins[r]).abs() < 1e-4,
+                "row {r}: {sum} vs {}",
+                margins[r]
+            );
         }
     }
 
     #[test]
     fn batching_rows_changes_shotgun_but_not_coordinate_descent() {
         let unbatched = |updater| {
-            fit(LinearBoosterParameters::builder().updater(updater).eta(0.5), 20).0.model.weight
+            fit(
+                LinearBoosterParameters::builder().updater(updater).eta(0.5),
+                20,
+            )
+            .0
+            .model
+            .weight
         };
         let batched = |updater| {
             fit(
@@ -790,10 +835,12 @@ mod tests {
     #[test]
     fn categorical_columns_are_rejected_rather_than_treated_as_numbers() {
         let (mut d, _) = linear_data(10);
-        d.set_feature_types(&[crate::FeatureType::Categorical, crate::FeatureType::Numerical])
-            .unwrap();
-        let mut booster =
-            GBLinear::new(2, LinearBoosterParameters::default());
+        d.set_feature_types(&[
+            crate::FeatureType::Categorical,
+            crate::FeatureType::Numerical,
+        ])
+        .unwrap();
+        let mut booster = GBLinear::new(2, LinearBoosterParameters::default());
         let err = booster.configure(&d).unwrap_err();
         assert!(err.to_string().contains("categorical"), "{err}");
     }
@@ -810,8 +857,14 @@ mod tests {
             let gpair: Vec<GradientPair> = (0..d.num_row())
                 .flat_map(|r| {
                     [
-                        GradientPair { grad: preds[r * 2] - y[r], hess: 1.0 },
-                        GradientPair { grad: preds[r * 2 + 1] + y[r], hess: 1.0 },
+                        GradientPair {
+                            grad: preds[r * 2] - y[r],
+                            hess: 1.0,
+                        },
+                        GradientPair {
+                            grad: preds[r * 2 + 1] + y[r],
+                            hess: 1.0,
+                        },
                     ]
                 })
                 .collect();

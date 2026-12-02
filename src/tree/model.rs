@@ -94,7 +94,8 @@ fn unwound_path_sum(path: &[PathElement], unique_depth: usize, path_index: usize
         if one_fraction != 0.0 {
             let tmp = next_one_portion * (depth + 1.0) / ((i as f32 + 1.0) * one_fraction);
             total += tmp;
-            next_one_portion = path[i].pweight - tmp * zero_fraction * (depth - i as f32) / (depth + 1.0);
+            next_one_portion =
+                path[i].pweight - tmp * zero_fraction * (depth - i as f32) / (depth + 1.0);
         } else if zero_fraction != 0.0 {
             total += (path[i].pweight / zero_fraction) / ((depth - i as f32) / (depth + 1.0));
         }
@@ -194,7 +195,11 @@ impl RegTree {
             split_categories_segments: vec![(0, 0)],
             split_categories: Vec::new(),
             leaf_size,
-            leaf_vectors: if leaf_size > 1 { vec![0.0; leaf_size] } else { Vec::new() },
+            leaf_vectors: if leaf_size > 1 {
+                vec![0.0; leaf_size]
+            } else {
+                Vec::new()
+            },
             num_feature,
         }
     }
@@ -234,7 +239,6 @@ impl RegTree {
         }
     }
 
-
     /// Restore the leaf-output array of a loaded vector-leaf tree.
     pub(crate) fn set_leaf_vectors(&mut self, leaf_size: usize, values: Vec<f32>) {
         self.leaf_size = leaf_size.max(1);
@@ -270,7 +274,8 @@ impl RegTree {
         self.split_categories_segments = segments;
         self.split_categories = storage;
         self.split_categorical.resize(self.nodes.len(), false);
-        self.split_categories_segments.resize(self.nodes.len(), (0, 0));
+        self.split_categories_segments
+            .resize(self.nodes.len(), (0, 0));
     }
 
     pub fn num_nodes(&self) -> usize {
@@ -318,7 +323,10 @@ impl RegTree {
         left_sum: f32,
         right_sum: f32,
     ) {
-        debug_assert!(self.nodes[nid].is_leaf(), "cannot re-split an internal node");
+        debug_assert!(
+            self.nodes[nid].is_leaf(),
+            "cannot re-split an internal node"
+        );
         let pleft = self.alloc_node(nid as i32);
         let pright = self.alloc_node(nid as i32);
 
@@ -332,11 +340,21 @@ impl RegTree {
         self.nodes[pleft].value = left_leaf_weight;
         self.nodes[pright].value = right_leaf_weight;
 
-        self.stats[nid] = NodeStat { loss_chg: loss_change, sum_hess, base_weight };
-        self.stats[pleft] =
-            NodeStat { loss_chg: 0.0, sum_hess: left_sum, base_weight: left_leaf_weight };
-        self.stats[pright] =
-            NodeStat { loss_chg: 0.0, sum_hess: right_sum, base_weight: right_leaf_weight };
+        self.stats[nid] = NodeStat {
+            loss_chg: loss_change,
+            sum_hess,
+            base_weight,
+        };
+        self.stats[pleft] = NodeStat {
+            loss_chg: 0.0,
+            sum_hess: left_sum,
+            base_weight: left_leaf_weight,
+        };
+        self.stats[pright] = NodeStat {
+            loss_chg: 0.0,
+            sum_hess: right_sum,
+            base_weight: right_leaf_weight,
+        };
     }
 
     /// Split leaf `nid`, giving each child a whole vector of leaf outputs.
@@ -451,8 +469,13 @@ impl RegTree {
         let mut pruned = 0usize;
         for nid in 0..self.nodes.len() {
             if !self.deleted[nid] && self.nodes[nid].is_leaf() {
-                pruned +=
-                    self.try_prune_leaf(nid, self.depths[nid], min_split_loss, max_depth, learning_rate);
+                pruned += self.try_prune_leaf(
+                    nid,
+                    self.depths[nid],
+                    min_split_loss,
+                    max_depth,
+                    learning_rate,
+                );
             }
         }
         pruned
@@ -540,7 +563,8 @@ impl RegTree {
     pub(crate) fn recompute_depths(&mut self) {
         self.deleted.resize(self.nodes.len(), false);
         self.split_categorical.resize(self.nodes.len(), false);
-        self.split_categories_segments.resize(self.nodes.len(), (0, 0));
+        self.split_categories_segments
+            .resize(self.nodes.len(), (0, 0));
         self.depths = vec![0; self.nodes.len()];
         for nid in 0..self.nodes.len() {
             let parent = self.nodes[nid].parent;
@@ -552,15 +576,23 @@ impl RegTree {
 
     fn alloc_node(&mut self, parent: i32) -> usize {
         let nid = self.nodes.len();
-        self.nodes.push(Node { parent, ..Default::default() });
+        self.nodes.push(Node {
+            parent,
+            ..Default::default()
+        });
         self.stats.push(NodeStat::default());
         self.deleted.push(false);
         self.split_categorical.push(false);
         self.split_categories_segments.push((0, 0));
         if self.leaf_size > 1 {
-            self.leaf_vectors.resize(self.leaf_vectors.len() + self.leaf_size, 0.0);
+            self.leaf_vectors
+                .resize(self.leaf_vectors.len() + self.leaf_size, 0.0);
         }
-        let depth = if parent >= 0 { self.depths[parent as usize] + 1 } else { 0 };
+        let depth = if parent >= 0 {
+            self.depths[parent as usize] + 1
+        } else {
+            0
+        };
         self.depths.push(depth);
         nid
     }
@@ -609,8 +641,8 @@ impl RegTree {
         if self.nodes[0].is_leaf() {
             return;
         }
-        let mut path = vec![PathElement::default(); self.max_depth() + 2];
-        self.tree_shap(get, weight, 0, 0, &mut path, 1.0, 1.0, -1, out);
+        let path = vec![PathElement::default(); self.max_depth() + 2];
+        self.tree_shap(get, weight, 0, 0, &path, 1.0, 1.0, -1, out);
     }
 
     /// Add this tree's approximate ("Saabas") contributions for one row.
@@ -655,7 +687,11 @@ impl RegTree {
             Some(v) => self.goes_left(nid, v),
             None => node.default_left,
         };
-        if left { node.left as usize } else { node.right as usize }
+        if left {
+            node.left as usize
+        } else {
+            node.right as usize
+        }
     }
 
     /// The TreeSHAP recursion. `unique_depth` counts the distinct features
@@ -667,7 +703,7 @@ impl RegTree {
         weight: f32,
         node_index: usize,
         unique_depth: usize,
-        parent_path: &mut Vec<PathElement>,
+        parent_path: &[PathElement],
         parent_zero_fraction: f32,
         parent_one_fraction: f32,
         parent_feature_index: i32,
@@ -677,7 +713,7 @@ impl RegTree {
     {
         // Each level works on its own copy of the path, because the two
         // children extend it differently.
-        let mut path = parent_path.clone();
+        let mut path = parent_path.to_vec();
         if path.len() < unique_depth + 2 {
             path.resize(unique_depth + 2, PathElement::default());
         }
@@ -701,10 +737,17 @@ impl RegTree {
         }
 
         let hot = self.next_node(node_index, get(node.split_index));
-        let cold = if hot == node.left as usize { node.right as usize } else { node.left as usize };
+        let cold = if hot == node.left as usize {
+            node.right as usize
+        } else {
+            node.left as usize
+        };
         let cover = self.stats[node_index].sum_hess;
         let (hot_zero, cold_zero) = if cover > 0.0 {
-            (self.stats[hot].sum_hess / cover, self.stats[cold].sum_hess / cover)
+            (
+                self.stats[hot].sum_hess / cover,
+                self.stats[cold].sum_hess / cover,
+            )
         } else {
             (0.5, 0.5)
         };
@@ -734,7 +777,7 @@ impl RegTree {
             weight,
             hot,
             unique_depth + 1,
-            &mut path,
+            &path,
             hot_zero * incoming_zero_fraction,
             incoming_one_fraction,
             node.split_index as i32,
@@ -745,7 +788,7 @@ impl RegTree {
             weight,
             cold,
             unique_depth + 1,
-            &mut path,
+            &path,
             cold_zero * incoming_zero_fraction,
             0.0,
             node.split_index as i32,
@@ -790,8 +833,22 @@ mod tests {
         assert!(!t.nodes[0].is_leaf());
         assert_eq!(t.nodes[1].parent, 0);
         assert_eq!(t.depth(1), 1);
-        assert_eq!(t.stats[0], NodeStat { loss_chg: 3.0, sum_hess: 10.0, base_weight: 0.25 });
-        assert_eq!(t.stats[2], NodeStat { loss_chg: 0.0, sum_hess: 6.0, base_weight: 2.0 });
+        assert_eq!(
+            t.stats[0],
+            NodeStat {
+                loss_chg: 3.0,
+                sum_hess: 10.0,
+                base_weight: 0.25
+            }
+        );
+        assert_eq!(
+            t.stats[2],
+            NodeStat {
+                loss_chg: 0.0,
+                sum_hess: 6.0,
+                base_weight: 2.0
+            }
+        );
     }
 
     #[test]

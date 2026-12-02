@@ -86,7 +86,11 @@ impl ToConfig for GeneralParameters {
         push(out, "verbosity", self.verbosity);
         push(out, "nthread", self.nthread);
         push_bool(out, "validate_parameters", self.validate_parameters);
-        push_bool(out, "disable_default_eval_metric", self.disable_default_eval_metric);
+        push_bool(
+            out,
+            "disable_default_eval_metric",
+            self.disable_default_eval_metric,
+        );
         push_bool(out, "fail_on_invalid_gpu_id", self.fail_on_invalid_gpu_id);
         push_bool(out, "use_rmm", self.use_rmm);
     }

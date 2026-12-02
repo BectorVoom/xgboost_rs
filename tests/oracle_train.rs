@@ -8,11 +8,11 @@ mod common;
 
 use common::{CASES, f32_array, load_data, load_json, u32_array};
 use serde_json::Value;
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, EvalMetric, LearningTaskParameters, Objective, TrainingParameters,
     TreeBoosterParameters,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// Build the training configuration a fixture was generated with.
 fn params_from(fixture: &Value) -> TrainingParameters {
@@ -32,7 +32,7 @@ fn params_from(fixture: &Value) -> TrainingParameters {
 
     TrainingParameters {
         booster: BoosterParameters {
-            booster: xgboost_rs::parameters::BoosterType::Gbtree(tree),
+            booster: xgboost_cubecl::parameters::BoosterType::Gbtree(tree),
             learning: LearningTaskParameters {
                 objective: Objective::RegSquaredError,
                 eval_metric: vec![EvalMetric::Rmse],
@@ -45,7 +45,10 @@ fn params_from(fixture: &Value) -> TrainingParameters {
     }
 }
 
-fn train_case(case: &str, data: &str) -> (xgboost_rs::Booster, api::EvalHistory, Value, DMatrix) {
+fn train_case(
+    case: &str,
+    data: &str,
+) -> (xgboost_cubecl::Booster, api::EvalHistory, Value, DMatrix) {
     let fixture = load_json(case);
     let dmat = load_data(data);
     let params = params_from(&fixture);
@@ -66,14 +69,20 @@ fn tree_structure_matches_xgboost_exactly() {
             .clone();
         let want_trees = fixture["trees"].as_array().unwrap();
 
-        assert_eq!(got_trees.len(), want_trees.len(), "{case}: tree count differs");
+        assert_eq!(
+            got_trees.len(),
+            want_trees.len(),
+            "{case}: tree count differs"
+        );
         for (t, (got, want)) in got_trees.iter().zip(want_trees).enumerate() {
-            for key in ["left_children", "right_children", "parents", "split_indices", "default_left"]
-            {
-                assert_eq!(
-                    got[key], want[key],
-                    "{case}: tree {t} `{key}` differs"
-                );
+            for key in [
+                "left_children",
+                "right_children",
+                "parents",
+                "split_indices",
+                "default_left",
+            ] {
+                assert_eq!(got[key], want[key], "{case}: tree {t} `{key}` differs");
             }
             // Split thresholds are cut values, so they must be bit-exact too.
             let got_cond = f32_array(&got["split_conditions"]);
@@ -124,7 +133,12 @@ fn leaf_assignment_matches_xgboost_exactly() {
         let want = fixture["leaf"].as_array().unwrap();
         let got = booster.predict_leaf(&dmat).unwrap();
         for (r, (g, w)) in got.iter().zip(want).enumerate() {
-            let w: Vec<u32> = w.as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+            let w: Vec<u32> = w
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u32)
+                .collect();
             assert_eq!(*g, w, "{case}: row {r} lands in different leaves");
         }
     }
@@ -134,8 +148,12 @@ fn leaf_assignment_matches_xgboost_exactly() {
 fn per_round_rmse_matches_xgboost() {
     for (case, data) in CASES {
         let (_, history, fixture, _) = train_case(case, data);
-        let want: Vec<f64> =
-            fixture["rmse"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let want: Vec<f64> = fixture["rmse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
         assert_eq!(history.len(), want.len(), "{case}: round count differs");
         for (i, (round, w)) in history.iter().zip(&want).enumerate() {
             let (name, got) = &round[0];
@@ -161,9 +179,10 @@ fn feature_importance_matches_xgboost() {
 
     for (case, data) in CASES {
         let (booster, _, fixture, _) = train_case(case, data);
-        for (kind, key, tol) in
-            [("weight", "score_weight", 0.0), ("gain", "score_gain", GAIN_TOL)]
-        {
+        for (kind, key, tol) in [
+            ("weight", "score_weight", 0.0),
+            ("gain", "score_gain", GAIN_TOL),
+        ] {
             let want = fixture[key].as_object().unwrap();
             let got = booster.get_score(kind).unwrap();
             if got.len() != want.len() {
@@ -186,7 +205,11 @@ fn feature_importance_matches_xgboost() {
             }
         }
     }
-    assert!(failures.is_empty(), "feature importance differs:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "feature importance differs:\n{}",
+        failures.join("\n")
+    );
 }
 
 /// `cover` and `total_cover` against the fixture's own node statistics.
@@ -221,10 +244,17 @@ fn cover_importance_matches_xgboost() {
 
         for kind in ["cover", "total_cover"] {
             let got = booster.get_score(kind).unwrap();
-            assert_eq!(got.len(), covers.len(), "{case}: {kind} covers a different feature set");
+            assert_eq!(
+                got.len(),
+                covers.len(),
+                "{case}: {kind} covers a different feature set"
+            );
             for (feature, total) in &covers {
-                let want =
-                    if kind == "cover" { total / counts[feature] } else { *total };
+                let want = if kind == "cover" {
+                    total / counts[feature]
+                } else {
+                    *total
+                };
                 let g = got[&format!("f{feature}")];
                 assert!(
                     (g - want).abs() <= 1e-5 * want.abs().max(1.0),
@@ -240,7 +270,10 @@ fn unknown_importance_types_are_rejected_by_name() {
     let (booster, ..) = train_case("dense_small_b16_d3", "dense_small");
     let err = booster.get_score("total_weight").unwrap_err().to_string();
     for expected in ["weight", "gain", "total_gain", "cover", "total_cover"] {
-        assert!(err.contains(expected), "`{expected}` missing from the message: {err}");
+        assert!(
+            err.contains(expected),
+            "`{expected}` missing from the message: {err}"
+        );
     }
 }
 
@@ -248,7 +281,7 @@ fn unknown_importance_types_are_rejected_by_name() {
 fn model_json_round_trips() {
     let (booster, _, _, dmat) = train_case("dense_small_b16_d3", "dense_small");
     let json = booster.save_model();
-    let reloaded = xgboost_rs::Booster::load_model(&json).unwrap();
+    let reloaded = xgboost_cubecl::Booster::load_model(&json).unwrap();
 
     assert_eq!(reloaded.boosted_rounds(), booster.boosted_rounds());
     assert_eq!(reloaded.num_features(), booster.num_features());

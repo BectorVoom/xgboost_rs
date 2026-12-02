@@ -21,13 +21,12 @@
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     AftDistribution, DartNormalizeType, DartParameters, DartSampleType, DefaultDirection, Device,
-    EvalMetric, GeneralParameters, GrowPolicy, LambdaRankPairMethod, LambdaRankParameters,
-    LearningTaskParameters,
-    LinearBoosterParameters, LinearUpdater, FeatureSelector, MonotoneConstraint, MultiStrategy,
-    Objective, ProcessType, SamplingMethod, SyclKind, ToConfig, TreeBoosterParameters, TreeMethod,
-    TreeUpdaterName, Verbosity,
+    EvalMetric, FeatureSelector, GeneralParameters, GrowPolicy, LambdaRankPairMethod,
+    LambdaRankParameters, LearningTaskParameters, LinearBoosterParameters, LinearUpdater,
+    MonotoneConstraint, MultiStrategy, Objective, ProcessType, SamplingMethod, SyclKind, ToConfig,
+    TreeBoosterParameters, TreeMethod, TreeUpdaterName, Verbosity,
 };
 
 /// Walk every variant of one `str_enum!` parameter through the full round trip.
@@ -56,7 +55,11 @@ macro_rules! check_enum {
             );
 
             // Display agrees with the wire spelling.
-            assert_eq!(variant.to_string(), text, "{param}: Display differs from as_str");
+            assert_eq!(
+                variant.to_string(),
+                text,
+                "{param}: Display differs from as_str"
+            );
 
             // Every spelling parses back to the value that produced it.
             assert_eq!(
@@ -67,7 +70,11 @@ macro_rules! check_enum {
 
             // serde uses the same spelling in both directions.
             let json = serde_json::to_string(&variant).unwrap();
-            assert_eq!(json, format!("\"{text}\""), "{param}: serde spelling differs");
+            assert_eq!(
+                json,
+                format!("\"{text}\""),
+                "{param}: serde spelling differs"
+            );
             let back: $ty = serde_json::from_str(&json).unwrap();
             assert_eq!(back, variant, "{param}: serde round trip lost the value");
         }
@@ -79,7 +86,10 @@ macro_rules! check_enum {
                 continue;
             }
             let err = <$ty>::from_str(bad).unwrap_err().to_string();
-            assert!(err.contains(param), "{param}: error for `{bad}` omits the name: {err}");
+            assert!(
+                err.contains(param),
+                "{param}: error for `{bad}` omits the name: {err}"
+            );
         }
 
         spellings
@@ -119,27 +129,45 @@ fn every_linear_booster_string_parameter_round_trips() {
 #[test]
 fn the_spellings_are_the_upstream_ones() {
     assert_eq!(
-        TreeMethod::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        TreeMethod::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["auto", "exact", "approx", "hist"]
     );
     assert_eq!(
-        GrowPolicy::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        GrowPolicy::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["depthwise", "lossguide"]
     );
     assert_eq!(
-        SamplingMethod::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        SamplingMethod::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["uniform", "gradient_based"]
     );
     assert_eq!(
-        ProcessType::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        ProcessType::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["default", "update"]
     );
     assert_eq!(
-        MultiStrategy::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        MultiStrategy::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["one_output_per_tree", "multi_output_tree"]
     );
     assert_eq!(
-        TreeUpdaterName::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        TreeUpdaterName::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         [
             "grow_colmaker",
             "grow_histmaker",
@@ -152,39 +180,66 @@ fn the_spellings_are_the_upstream_ones() {
         ]
     );
     assert_eq!(
-        DefaultDirection::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        DefaultDirection::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["learn", "left", "right"]
     );
     assert_eq!(
-        MonotoneConstraint::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        MonotoneConstraint::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["-1", "0", "1"]
     );
     assert_eq!(
-        DartSampleType::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        DartSampleType::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["uniform", "weighted"]
     );
     assert_eq!(
-        DartNormalizeType::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        DartNormalizeType::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["tree", "forest"]
     );
     assert_eq!(
-        Verbosity::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        Verbosity::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["0", "1", "2", "3"]
     );
     assert_eq!(
-        AftDistribution::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        AftDistribution::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["normal", "logistic", "extreme"]
     );
     assert_eq!(
-        LambdaRankPairMethod::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        LambdaRankPairMethod::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["mean", "topk"]
     );
     assert_eq!(
-        FeatureSelector::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        FeatureSelector::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["cyclic", "shuffle", "random", "greedy", "thrifty"]
     );
     assert_eq!(
-        LinearUpdater::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
+        LinearUpdater::ALL
+            .iter()
+            .map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         ["shotgun", "coord_descent"]
     );
 }
@@ -204,7 +259,10 @@ fn each_enum_reports_the_parameter_it_configures() {
     assert_eq!(DartNormalizeType::parameter_name(), "normalize_type");
     assert_eq!(Verbosity::parameter_name(), "verbosity");
     assert_eq!(AftDistribution::parameter_name(), "aft_loss_distribution");
-    assert_eq!(LambdaRankPairMethod::parameter_name(), "lambdarank_pair_method");
+    assert_eq!(
+        LambdaRankPairMethod::parameter_name(),
+        "lambdarank_pair_method"
+    );
     assert_eq!(FeatureSelector::parameter_name(), "feature_selector");
     assert_eq!(LinearUpdater::parameter_name(), "updater");
 }
@@ -216,16 +274,24 @@ fn every_variant_survives_config_emission() {
     for &tree_method in TreeMethod::ALL {
         // `exact` forbids a few combinations, so build the plainest possible
         // parameters around the one value under test.
-        let params =
-            TreeBoosterParameters::builder().tree_method(tree_method).build().unwrap();
+        let params = TreeBoosterParameters::builder()
+            .tree_method(tree_method)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["tree_method"], tree_method.as_str());
     }
     for &grow_policy in GrowPolicy::ALL {
-        let params = TreeBoosterParameters::builder().grow_policy(grow_policy).build().unwrap();
+        let params = TreeBoosterParameters::builder()
+            .grow_policy(grow_policy)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["grow_policy"], grow_policy.as_str());
     }
     for &method in SamplingMethod::ALL {
-        let params = TreeBoosterParameters::builder().sampling_method(method).build().unwrap();
+        let params = TreeBoosterParameters::builder()
+            .sampling_method(method)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["sampling_method"], method.as_str());
     }
     for &strategy in MultiStrategy::ALL {
@@ -237,9 +303,14 @@ fn every_variant_survives_config_emission() {
         assert_eq!(params.to_config_map()["multi_strategy"], strategy.as_str());
     }
     for &direction in DefaultDirection::ALL {
-        let params =
-            TreeBoosterParameters::builder().default_direction(direction).build().unwrap();
-        assert_eq!(params.to_config_map()["default_direction"], direction.as_str());
+        let params = TreeBoosterParameters::builder()
+            .default_direction(direction)
+            .build()
+            .unwrap();
+        assert_eq!(
+            params.to_config_map()["default_direction"],
+            direction.as_str()
+        );
     }
     for &updater in TreeUpdaterName::ALL {
         // A tree-modifying updater cannot lead the pipeline under the default
@@ -249,9 +320,14 @@ fn every_variant_survives_config_emission() {
         } else {
             vec![updater]
         };
-        let params = TreeBoosterParameters::builder().updater(sequence).build().unwrap();
+        let params = TreeBoosterParameters::builder()
+            .updater(sequence)
+            .build()
+            .unwrap();
         assert!(
-            params.to_config_map()["updater"].split(',').any(|u| u == updater.as_str()),
+            params.to_config_map()["updater"]
+                .split(',')
+                .any(|u| u == updater.as_str()),
             "{updater} missing from the emitted updater sequence"
         );
     }
@@ -266,24 +342,42 @@ fn every_variant_survives_config_emission() {
         }
         .build()
         .unwrap();
-        assert_eq!(params.to_config_map()["process_type"], process_type.as_str());
+        assert_eq!(
+            params.to_config_map()["process_type"],
+            process_type.as_str()
+        );
     }
 
     // One constraint per feature, emitted in XGBoost's parenthesised form.
     let all: Vec<MonotoneConstraint> = MonotoneConstraint::ALL.to_vec();
-    let params = TreeBoosterParameters::builder().monotone_constraints(all).build().unwrap();
+    let params = TreeBoosterParameters::builder()
+        .monotone_constraints(all)
+        .build()
+        .unwrap();
     assert_eq!(params.to_config_map()["monotone_constraints"], "(-1,0,1)");
 
     for &sample_type in DartSampleType::ALL {
-        let params = DartParameters::builder().sample_type(sample_type).build().unwrap();
+        let params = DartParameters::builder()
+            .sample_type(sample_type)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["sample_type"], sample_type.as_str());
     }
     for &normalize_type in DartNormalizeType::ALL {
-        let params = DartParameters::builder().normalize_type(normalize_type).build().unwrap();
-        assert_eq!(params.to_config_map()["normalize_type"], normalize_type.as_str());
+        let params = DartParameters::builder()
+            .normalize_type(normalize_type)
+            .build()
+            .unwrap();
+        assert_eq!(
+            params.to_config_map()["normalize_type"],
+            normalize_type.as_str()
+        );
     }
     for &verbosity in Verbosity::ALL {
-        let params = GeneralParameters::builder().verbosity(verbosity).build().unwrap();
+        let params = GeneralParameters::builder()
+            .verbosity(verbosity)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["verbosity"], verbosity.as_str());
     }
     for &selector in FeatureSelector::ALL {
@@ -298,10 +392,16 @@ fn every_variant_survives_config_emission() {
             .updater(updater)
             .build()
             .unwrap();
-        assert_eq!(params.to_config_map()["feature_selector"], selector.as_str());
+        assert_eq!(
+            params.to_config_map()["feature_selector"],
+            selector.as_str()
+        );
     }
     for &updater in LinearUpdater::ALL {
-        let params = LinearBoosterParameters::builder().updater(updater).build().unwrap();
+        let params = LinearBoosterParameters::builder()
+            .updater(updater)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["updater"], updater.as_str());
     }
     for &pair_method in LambdaRankPairMethod::ALL {
@@ -309,18 +409,28 @@ fn every_variant_survives_config_emission() {
             pair_method,
             ..Default::default()
         });
-        let params =
-            LearningTaskParameters::builder().objective(objective).build().unwrap();
-        assert_eq!(params.to_config_map()["lambdarank_pair_method"], pair_method.as_str());
+        let params = LearningTaskParameters::builder()
+            .objective(objective)
+            .build()
+            .unwrap();
+        assert_eq!(
+            params.to_config_map()["lambdarank_pair_method"],
+            pair_method.as_str()
+        );
     }
     for &distribution in AftDistribution::ALL {
         let objective = Objective::SurvivalAft {
             aft_loss_distribution: distribution,
             aft_loss_distribution_scale: 1.0,
         };
-        let params =
-            LearningTaskParameters::builder().objective(objective).build().unwrap();
-        assert_eq!(params.to_config_map()["aft_loss_distribution"], distribution.as_str());
+        let params = LearningTaskParameters::builder()
+            .objective(objective)
+            .build()
+            .unwrap();
+        assert_eq!(
+            params.to_config_map()["aft_loss_distribution"],
+            distribution.as_str()
+        );
     }
 }
 
@@ -347,7 +457,10 @@ fn every_device_spelling_round_trips() {
         assert_eq!(json, format!("\"{text}\""));
         assert_eq!(serde_json::from_str::<Device>(&json).unwrap(), *device);
 
-        let params = GeneralParameters::builder().device(*device).build().unwrap();
+        let params = GeneralParameters::builder()
+            .device(*device)
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["device"], *text);
     }
 
@@ -357,8 +470,20 @@ fn every_device_spelling_round_trips() {
     assert_eq!(Device::from_str("gpu:2").unwrap(), Device::cuda(2));
     assert_eq!(Device::from_str("gpu:2").unwrap().to_string(), "cuda:2");
 
-    for bad in ["", "cuda:", "cuda:-1", "cuda:x", "sycl:tpu", "sycl:cpu:-2", "CPU", " cpu"] {
-        assert!(Device::from_str(bad).is_err(), "`{bad}` should not parse as a device");
+    for bad in [
+        "",
+        "cuda:",
+        "cuda:-1",
+        "cuda:x",
+        "sycl:tpu",
+        "sycl:cpu:-2",
+        "CPU",
+        " cpu",
+    ] {
+        assert!(
+            Device::from_str(bad).is_err(),
+            "`{bad}` should not parse as a device"
+        );
     }
 }
 
@@ -372,12 +497,20 @@ fn every_objective_spelling_round_trips() {
         Objective::RegLogistic,
         Objective::RegPseudoHuberError { huber_slope: 1.0 },
         Objective::RegAbsoluteError,
-        Objective::RegQuantileError { quantile_alpha: vec![0.5] },
-        Objective::RegExpectileError { expectile_alpha: vec![0.5] },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.5],
+        },
+        Objective::RegExpectileError {
+            expectile_alpha: vec![0.5],
+        },
         Objective::RegGamma,
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
         Objective::RegLinear,
-        Objective::CountPoisson { max_delta_step: 0.7 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
         Objective::SurvivalCox,
         Objective::SurvivalAft {
             aft_loss_distribution: AftDistribution::Normal,
@@ -397,10 +530,15 @@ fn every_objective_spelling_round_trips() {
     for objective in &objectives {
         let name = objective.name();
         assert!(names.insert(name), "`{name}` is claimed by two objectives");
-        assert!(!name.chars().any(char::is_whitespace), "`{name}` contains whitespace");
+        assert!(
+            !name.chars().any(char::is_whitespace),
+            "`{name}` contains whitespace"
+        );
 
-        let params =
-            LearningTaskParameters::builder().objective(objective.clone()).build().unwrap();
+        let params = LearningTaskParameters::builder()
+            .objective(objective.clone())
+            .build()
+            .unwrap();
         assert_eq!(params.to_config_map()["objective"], name);
 
         let json = serde_json::to_string(objective).unwrap();
@@ -437,9 +575,15 @@ fn every_eval_metric_spelling_round_trips() {
         (EvalMetric::GammaNegLogLik, "gamma-nloglik".into()),
         (EvalMetric::CoxNegLogLik, "cox-nloglik".into()),
         (EvalMetric::GammaDeviance, "gamma-deviance".into()),
-        (EvalMetric::TweedieNegLogLik(1.5), "tweedie-nloglik@1.5".into()),
+        (
+            EvalMetric::TweedieNegLogLik(1.5),
+            "tweedie-nloglik@1.5".into(),
+        ),
         (EvalMetric::AftNegLogLik, "aft-nloglik".into()),
-        (EvalMetric::IntervalRegressionAccuracy, "interval-regression-accuracy".into()),
+        (
+            EvalMetric::IntervalRegressionAccuracy,
+            "interval-regression-accuracy".into(),
+        ),
         (EvalMetric::Quantile, "quantile".into()),
         (EvalMetric::Expectile, "expectile".into()),
         (EvalMetric::Ams(0.15), "ams@0.15".into()),
@@ -460,8 +604,14 @@ fn every_eval_metric_spelling_round_trips() {
 
     for (metric, text) in &metrics {
         assert_eq!(metric.to_string(), *text, "Display spelling");
-        assert_eq!(EvalMetric::from_str(text).unwrap(), *metric, "`{text}` did not parse back");
-        metric.validate().unwrap_or_else(|e| panic!("`{text}` failed validation: {e}"));
+        assert_eq!(
+            EvalMetric::from_str(text).unwrap(),
+            *metric,
+            "`{text}` did not parse back"
+        );
+        metric
+            .validate()
+            .unwrap_or_else(|e| panic!("`{text}` failed validation: {e}"));
         let json = serde_json::to_string(metric).unwrap();
         assert_eq!(json, format!("\"{text}\""), "serde spelling for `{text}`");
         assert_eq!(serde_json::from_str::<EvalMetric>(&json).unwrap(), *metric);
@@ -481,23 +631,41 @@ fn every_eval_metric_spelling_round_trips() {
     // Several metrics in one fit are emitted as one comma-joined entry, which
     // is how XGBoost's repeated `eval_metric` argument is spelled in a map.
     let params = LearningTaskParameters::builder()
-        .eval_metric([EvalMetric::Rmse, EvalMetric::Mae, EvalMetric::Ndcg {
-            top_n: Some(3),
-            minus: false,
-        }])
+        .eval_metric([
+            EvalMetric::Rmse,
+            EvalMetric::Mae,
+            EvalMetric::Ndcg {
+                top_n: Some(3),
+                minus: false,
+            },
+        ])
         .build()
         .unwrap();
     assert_eq!(params.to_config_map()["eval_metric"], "rmse,mae,ndcg@3");
 
-    for bad in ["", "nope", "ndcg@", "ndcg@x", "error@", "tweedie-nloglik@", "rmse "] {
-        assert!(EvalMetric::from_str(bad).is_err(), "`{bad}` should not parse as a metric");
+    for bad in [
+        "",
+        "nope",
+        "ndcg@",
+        "ndcg@x",
+        "error@",
+        "tweedie-nloglik@",
+        "rmse ",
+    ] {
+        assert!(
+            EvalMetric::from_str(bad).is_err(),
+            "`{bad}` should not parse as a metric"
+        );
     }
 
     // Out-of-range arguments are rejected even though the spelling parses.
     for bad in [
         EvalMetric::ErrorAt(1.5),
         EvalMetric::TweedieNegLogLik(2.0),
-        EvalMetric::Ndcg { top_n: Some(0), minus: false },
+        EvalMetric::Ndcg {
+            top_n: Some(0),
+            minus: false,
+        },
         EvalMetric::Custom("has space".into()),
     ] {
         assert!(bad.validate().is_err(), "{bad} should fail validation");
@@ -512,16 +680,38 @@ fn no_emitted_value_contains_whitespace() {
         TreeBoosterParameters::builder()
             .monotone_constraints(MonotoneConstraint::ALL.to_vec())
             .interaction_constraints(vec![vec![0, 1], vec![2]])
-            .updater([TreeUpdaterName::GrowQuantileHistMaker, TreeUpdaterName::Prune])
+            .updater([
+                TreeUpdaterName::GrowQuantileHistMaker,
+                TreeUpdaterName::Prune,
+            ])
             .build()
             .unwrap()
             .to_config(),
-        DartParameters::builder().rate_drop(0.5).build().unwrap().to_config(),
-        LinearBoosterParameters::builder().build().unwrap().to_config(),
-        GeneralParameters::builder().device(Device::cuda(3)).build().unwrap().to_config(),
+        DartParameters::builder()
+            .rate_drop(0.5)
+            .build()
+            .unwrap()
+            .to_config(),
+        LinearBoosterParameters::builder()
+            .build()
+            .unwrap()
+            .to_config(),
+        GeneralParameters::builder()
+            .device(Device::cuda(3))
+            .build()
+            .unwrap()
+            .to_config(),
         LearningTaskParameters::builder()
-            .objective(Objective::RegQuantileError { quantile_alpha: vec![0.1, 0.5, 0.9] })
-            .eval_metric([EvalMetric::Rmse, EvalMetric::Ndcg { top_n: Some(3), minus: false }])
+            .objective(Objective::RegQuantileError {
+                quantile_alpha: vec![0.1, 0.5, 0.9],
+            })
+            .eval_metric([
+                EvalMetric::Rmse,
+                EvalMetric::Ndcg {
+                    top_n: Some(3),
+                    minus: false,
+                },
+            ])
             .build()
             .unwrap()
             .to_config(),

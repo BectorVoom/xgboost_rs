@@ -76,7 +76,11 @@ pub fn pack_bins(values: &[u32], bits: u32) -> Vec<u32> {
 /// kernel's `bin != null_value` test still means what it did.
 pub fn natural_bits(matrix: &EllpackMatrix) -> u32 {
     let data_max = matrix.gidx.iter().copied().max().unwrap_or(0);
-    let max_value = if matrix.is_dense() { data_max } else { data_max.max(matrix.null_value) };
+    let max_value = if matrix.is_dense() {
+        data_max
+    } else {
+        data_max.max(matrix.null_value)
+    };
     bits_for(max_value)
 }
 
@@ -90,7 +94,11 @@ pub fn natural_bits(matrix: &EllpackMatrix) -> u32 {
 /// plane-less runtime keeps whole words, which [`load_bin`] reads with no
 /// arithmetic at all.
 pub fn device_bits<R: Runtime>(client: &ComputeClient<R>, matrix: &EllpackMatrix) -> u32 {
-    if super::launch::has_planes(client) { natural_bits(matrix) } else { 32 }
+    if super::launch::has_planes(client) {
+        natural_bits(matrix)
+    } else {
+        32
+    }
 }
 
 /// Read packed entry `entry` of a [`pack_bins`] buffer at `bits` per entry.
@@ -104,7 +112,12 @@ pub fn device_bits<R: Runtime>(client: &ComputeClient<R>, matrix: &EllpackMatrix
 pub fn load_bin(words: &Array<u32>, entry: u32, #[comptime] bits: u32) -> u32 {
     // Comptime values become runtime constants where they meet runtime
     // operands.
-    let mask = comptime![if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 }].runtime();
+    let mask = comptime![if bits == 32 {
+        u32::MAX
+    } else {
+        (1u32 << bits) - 1
+    }]
+    .runtime();
     if comptime![bits == 32] {
         // Unpacked: the plain load, which is what a plane-less runtime wants.
         words[entry as usize]
@@ -165,19 +178,24 @@ pub fn build_ellpack(dmat: &crate::data::DMatrix, cuts: &HistogramCuts) -> Ellpa
 
     // A single sentinel has to be invalid for *every* feature, so it sits
     // above the widest feature's local bin count.
-    let null_value = (0..n_features).map(|f| cuts.feature_bins(f)).max().unwrap_or(0) as u32;
+    let null_value = (0..n_features)
+        .map(|f| cuts.feature_bins(f))
+        .max()
+        .unwrap_or(0) as u32;
 
     let mut gidx = vec![null_value; n_rows * n_features];
-    gidx.par_chunks_mut(n_features).enumerate().for_each(|(r, row_out)| {
-        let (indices, values) = dmat.row(r);
-        for (&f, &v) in indices.iter().zip(values) {
-            let f = f as usize;
-            if let Some(bin) = cuts.bin_of(v, f) {
-                // Feature-local, which is what the `compressed` layouts store.
-                row_out[f] = bin - cuts.cut_ptrs[f];
+    gidx.par_chunks_mut(n_features)
+        .enumerate()
+        .for_each(|(r, row_out)| {
+            let (indices, values) = dmat.row(r);
+            for (&f, &v) in indices.iter().zip(values) {
+                let f = f as usize;
+                if let Some(bin) = cuts.bin_of(v, f) {
+                    // Feature-local, which is what the `compressed` layouts store.
+                    row_out[f] = bin - cuts.cut_ptrs[f];
+                }
             }
-        }
-    });
+        });
 
     // `Dense` is the layout with no missing entry at all, which is a property
     // of the filled matrix — not of how the `DMatrix` chose to store it. A
@@ -253,18 +271,23 @@ impl DeviceEllpack {
         matrix: &EllpackMatrix,
         bits: u32,
     ) -> Self {
-        debug_assert!(bits >= natural_bits(matrix), "a width of {bits} bits cannot hold the matrix");
+        debug_assert!(
+            bits >= natural_bits(matrix),
+            "a width of {bits} bits cannot hold the matrix"
+        );
         let packed = pack_bins(&matrix.gidx, bits);
         // Feature-major copy, one column per feature; the placeholder keeps
         // the binding non-empty on a layout whose kernel never reads it.
         let transposed: Vec<u32> = if matrix.is_compressed() && !matrix.gidx.is_empty() {
             let (n_rows, stride) = (matrix.n_rows, matrix.row_stride);
             let mut t = vec![0u32; matrix.gidx.len()];
-            t.par_chunks_mut(n_rows).enumerate().for_each(|(f, column)| {
-                for (r, cell) in column.iter_mut().enumerate() {
-                    *cell = matrix.gidx[r * stride + f];
-                }
-            });
+            t.par_chunks_mut(n_rows)
+                .enumerate()
+                .for_each(|(f, column)| {
+                    for (r, cell) in column.iter_mut().enumerate() {
+                        *cell = matrix.gidx[r * stride + f];
+                    }
+                });
             pack_bins(&t, bits)
         } else {
             vec![0u32]
@@ -322,16 +345,25 @@ mod tests {
         let bit = entry as u64 * bits as u64;
         let (w, off) = ((bit >> 5) as usize, (bit & 31) as u32);
         let pair = (words[w + 1] as u64) << 32 | words[w] as u64;
-        let mask = if bits == 32 { u32::MAX as u64 } else { (1u64 << bits) - 1 };
+        let mask = if bits == 32 {
+            u32::MAX as u64
+        } else {
+            (1u64 << bits) - 1
+        };
         ((pair >> off) & mask) as u32
     }
 
     #[test]
     fn packing_round_trips_at_every_width() {
         for bits in 1..=32u32 {
-            let cap = if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 };
-            let values: Vec<u32> =
-                (0..1000u64).map(|i| (i.wrapping_mul(2_654_435_761) % (cap as u64 + 1)) as u32).collect();
+            let cap = if bits == 32 {
+                u32::MAX
+            } else {
+                (1u32 << bits) - 1
+            };
+            let values: Vec<u32> = (0..1000u64)
+                .map(|i| (i.wrapping_mul(2_654_435_761) % (cap as u64 + 1)) as u32)
+                .collect();
             let words = pack_bins(&values, bits);
             let expected_words = if bits == 32 {
                 values.len() + 1
@@ -624,8 +656,15 @@ impl DeviceEllpack {
         let n_features = values.n_cols;
         let n_cells = n_rows * n_features;
         let dense_input = values.dense_input;
-        let null_value = (0..n_features).map(|f| cuts.feature_bins(f)).max().unwrap_or(0) as u32;
-        let layout = if dense_input { EllpackLayout::Dense } else { EllpackLayout::DenseCompressed };
+        let null_value = (0..n_features)
+            .map(|f| cuts.feature_bins(f))
+            .max()
+            .unwrap_or(0) as u32;
+        let layout = if dense_input {
+            EllpackLayout::Dense
+        } else {
+            EllpackLayout::DenseCompressed
+        };
         let shape = EllpackShape {
             n_rows,
             row_stride: n_features,
@@ -670,7 +709,7 @@ impl DeviceEllpack {
                     ArrayArg::from_raw_parts(out.clone(), packed_len),
                     n_cells as u32,
                     n_chunks as u32,
-                                        n_features as u32,
+                    n_features as u32,
                     null_value,
                     bits,
                     dense_input,

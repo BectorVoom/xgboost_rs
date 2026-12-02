@@ -120,7 +120,7 @@ impl MetaInfo {
     /// Any categorical column at all — the flag that switches the split
     /// enumerators onto their partition-based path.
     pub fn has_categorical(&self) -> bool {
-        self.feature_types.iter().any(|t| *t == FeatureType::Categorical)
+        self.feature_types.contains(&FeatureType::Categorical)
     }
 
     /// Query-group row ranges, defaulting to one group over every row.
@@ -171,7 +171,10 @@ impl DMatrix {
     /// `missing` (use `f32::NAN` for the XGBoost default).
     pub fn from_dense(data: &[f32], nrow: usize, ncol: usize, missing: f32) -> Result<Self> {
         if data.len() != nrow * ncol {
-            return Err(Error::DataShape { expected: nrow * ncol, got: data.len() });
+            return Err(Error::DataShape {
+                expected: nrow * ncol,
+                got: data.len(),
+            });
         }
         let mut row_ptr = Vec::with_capacity(nrow + 1);
         let mut index = Vec::with_capacity(data.len());
@@ -191,7 +194,11 @@ impl DMatrix {
             row_ptr,
             index,
             value,
-            info: MetaInfo { num_row: nrow, num_col: ncol, ..Default::default() },
+            info: MetaInfo {
+                num_row: nrow,
+                num_col: ncol,
+                ..Default::default()
+            },
         })
     }
 
@@ -204,10 +211,16 @@ impl DMatrix {
         missing: f32,
     ) -> Result<Self> {
         if row_ptr.is_empty() {
-            return Err(Error::DataShape { expected: 1, got: 0 });
+            return Err(Error::DataShape {
+                expected: 1,
+                got: 0,
+            });
         }
         if index.len() != value.len() {
-            return Err(Error::DataShape { expected: index.len(), got: value.len() });
+            return Err(Error::DataShape {
+                expected: index.len(),
+                got: value.len(),
+            });
         }
         let nrow = row_ptr.len() - 1;
         let mut out_ptr = Vec::with_capacity(nrow + 1);
@@ -219,7 +232,10 @@ impl DMatrix {
                 let v = value[k];
                 if !is_missing(v, missing) {
                     if index[k] as usize >= ncol {
-                        return Err(Error::FeatureIndex { index: index[k] as usize, num_col: ncol });
+                        return Err(Error::FeatureIndex {
+                            index: index[k] as usize,
+                            num_col: ncol,
+                        });
                     }
                     out_idx.push(index[k]);
                     out_val.push(v);
@@ -231,14 +247,20 @@ impl DMatrix {
             row_ptr: out_ptr,
             index: out_idx,
             value: out_val,
-            info: MetaInfo { num_row: nrow, num_col: ncol, ..Default::default() },
+            info: MetaInfo {
+                num_row: nrow,
+                num_col: ncol,
+                ..Default::default()
+            },
         })
     }
 
     /// Parse a LIBSVM file (the agaricus format): `label idx:value ...`.
     pub fn from_libsvm(path: &std::path::Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| Error::Io { path: path.display().to_string(), source: e })?;
+        let text = std::fs::read_to_string(path).map_err(|e| Error::Io {
+            path: path.display().to_string(),
+            source: e,
+        })?;
         Self::from_libsvm_str(&text)
     }
 
@@ -282,7 +304,13 @@ impl DMatrix {
             row_ptr,
             index,
             value,
-            info: MetaInfo { num_row, num_col: ncol, labels, num_target: 1, ..Default::default() },
+            info: MetaInfo {
+                num_row,
+                num_col: ncol,
+                labels,
+                num_target: 1,
+                ..Default::default()
+            },
         })
     }
 
@@ -316,7 +344,10 @@ impl DMatrix {
     pub fn set_label_bounds(&mut self, lower: &[f32], upper: &[f32]) -> Result<()> {
         for v in [lower, upper] {
             if v.len() != self.info.num_row {
-                return Err(Error::DataShape { expected: self.info.num_row, got: v.len() });
+                return Err(Error::DataShape {
+                    expected: self.info.num_row,
+                    got: v.len(),
+                });
             }
         }
         for i in 0..lower.len() {
@@ -346,7 +377,10 @@ impl DMatrix {
             ptr.push(acc);
         }
         if acc != self.info.num_row {
-            return Err(Error::DataShape { expected: self.info.num_row, got: acc });
+            return Err(Error::DataShape {
+                expected: self.info.num_row,
+                got: acc,
+            });
         }
         self.info.group_ptr = ptr;
         Ok(())
@@ -356,7 +390,10 @@ impl DMatrix {
     /// one query must be contiguous, which is what upstream requires too.
     pub fn set_qid(&mut self, qid: &[u64]) -> Result<()> {
         if qid.len() != self.info.num_row {
-            return Err(Error::DataShape { expected: self.info.num_row, got: qid.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_row,
+                got: qid.len(),
+            });
         }
         let mut ptr = vec![0usize];
         for i in 1..qid.len() {
@@ -376,7 +413,10 @@ impl DMatrix {
     /// Mark which columns hold category codes rather than numbers.
     pub fn set_feature_types(&mut self, types: &[FeatureType]) -> Result<()> {
         if types.len() != self.info.num_col {
-            return Err(Error::DataShape { expected: self.info.num_col, got: types.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_col,
+                got: types.len(),
+            });
         }
         self.info.feature_types = types.to_vec();
         Ok(())
@@ -401,7 +441,10 @@ impl DMatrix {
             return Ok(());
         }
         if names.len() != self.info.num_col {
-            return Err(Error::DataShape { expected: self.info.num_col, got: names.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_col,
+                got: names.len(),
+            });
         }
         let mut seen = std::collections::HashSet::with_capacity(names.len());
         for (i, name) in names.iter().enumerate() {
@@ -409,8 +452,10 @@ impl DMatrix {
             if let Some(bad) = name.chars().find(|c| matches!(c, '[' | ']' | '<')) {
                 return Err(Error::invalid(
                     "feature_names",
-                    format!("name for feature {i} (`{name}`) contains `{bad}`; a feature name \
-                             may not contain `[`, `]` or `<`"),
+                    format!(
+                        "name for feature {i} (`{name}`) contains `{bad}`; a feature name \
+                             may not contain `[`, `]` or `<`"
+                    ),
                 ));
             }
             if !seen.insert(name) {
@@ -441,12 +486,18 @@ impl DMatrix {
             return Ok(());
         }
         if w.len() != self.info.num_col {
-            return Err(Error::DataShape { expected: self.info.num_col, got: w.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_col,
+                got: w.len(),
+            });
         }
         if let Some(bad) = w.iter().position(|v| !(v.is_finite() && *v >= 0.0)) {
             return Err(Error::invalid(
                 "feature_weights",
-                format!("weight for feature {bad} is {}; must be finite and >= 0", w[bad]),
+                format!(
+                    "weight for feature {bad} is {}; must be finite and >= 0",
+                    w[bad]
+                ),
             ));
         }
         self.info.feature_weights = w.to_vec();
@@ -455,7 +506,10 @@ impl DMatrix {
 
     pub fn set_weights(&mut self, w: &[f32]) -> Result<()> {
         if w.len() != self.info.num_row {
-            return Err(Error::DataShape { expected: self.info.num_row, got: w.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_row,
+                got: w.len(),
+            });
         }
         self.info.weights = Some(w.to_vec());
         Ok(())
@@ -465,7 +519,10 @@ impl DMatrix {
     /// multi-output fit; boosting then starts from it instead of `base_score`.
     pub fn set_base_margin(&mut self, m: &[f32]) -> Result<()> {
         if self.info.num_row == 0 || !m.len().is_multiple_of(self.info.num_row) {
-            return Err(Error::DataShape { expected: self.info.num_row, got: m.len() });
+            return Err(Error::DataShape {
+                expected: self.info.num_row,
+                got: m.len(),
+            });
         }
         self.info.base_margin = Some(m.to_vec());
         Ok(())
@@ -524,7 +581,11 @@ mod tests {
     #[test]
     fn feature_types_parse_every_spelling_upstream_accepts() {
         for name in ["int", "float", "i", "q"] {
-            assert_eq!(FeatureType::parse(name).unwrap(), FeatureType::Numerical, "{name}");
+            assert_eq!(
+                FeatureType::parse(name).unwrap(),
+                FeatureType::Numerical,
+                "{name}"
+            );
         }
         assert_eq!(FeatureType::parse("c").unwrap(), FeatureType::Categorical);
 

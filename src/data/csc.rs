@@ -65,7 +65,12 @@ impl CscPage {
                 fill[c as usize] += 1;
             }
         }
-        Self { col_ptr, row_idx, value, num_col }
+        Self {
+            col_ptr,
+            row_idx,
+            value,
+            num_col,
+        }
     }
 
     /// The same transpose, with each column in ascending *value* order.
@@ -80,7 +85,9 @@ impl CscPage {
             let mut order: Vec<usize> = (b..e).collect();
             // Stable in the index, so equal values stay in ascending row order.
             order.sort_by(|&i, &j| {
-                page.value[i].partial_cmp(&page.value[j]).unwrap_or(std::cmp::Ordering::Equal)
+                page.value[i]
+                    .partial_cmp(&page.value[j])
+                    .unwrap_or(std::cmp::Ordering::Equal)
             });
             let rows: Vec<u32> = order.iter().map(|&i| page.row_idx[i]).collect();
             let values: Vec<f32> = order.iter().map(|&i| page.value[i]).collect();
@@ -128,7 +135,11 @@ impl CscPages {
     pub fn build(dmat: &DMatrix, rows_per_batch: Option<usize>, sorted: bool) -> Self {
         let n = dmat.num_row();
         let batch = rows_per_batch.unwrap_or(usize::MAX).max(1).min(n.max(1));
-        let build = if sorted { CscPage::build_sorted } else { CscPage::build };
+        let build = if sorted {
+            CscPage::build_sorted
+        } else {
+            CscPage::build
+        };
         let mut pages = Vec::new();
         let mut start = 0usize;
         while start < n {
@@ -173,16 +184,28 @@ mod tests {
     #[test]
     fn a_column_holds_every_row_that_has_the_feature() {
         let page = CscPage::build(&matrix(), 0..3);
-        assert_eq!(page.column(0), ([0u32, 2].as_slice(), [3.0f32, 2.0].as_slice()));
-        assert_eq!(page.column(1), ([0u32, 1, 2].as_slice(), [1.0f32, 5.0, 4.0].as_slice()));
+        assert_eq!(
+            page.column(0),
+            ([0u32, 2].as_slice(), [3.0f32, 2.0].as_slice())
+        );
+        assert_eq!(
+            page.column(1),
+            ([0u32, 1, 2].as_slice(), [1.0f32, 5.0, 4.0].as_slice())
+        );
         assert_eq!(page.column_len(0), 2);
     }
 
     #[test]
     fn sorting_orders_by_value_and_keeps_rows_absolute() {
         let page = CscPage::build_sorted(&matrix(), 0..3);
-        assert_eq!(page.column(0), ([2u32, 0].as_slice(), [2.0f32, 3.0].as_slice()));
-        assert_eq!(page.column(1), ([0u32, 2, 1].as_slice(), [1.0f32, 4.0, 5.0].as_slice()));
+        assert_eq!(
+            page.column(0),
+            ([2u32, 0].as_slice(), [2.0f32, 3.0].as_slice())
+        );
+        assert_eq!(
+            page.column(1),
+            ([0u32, 2, 1].as_slice(), [1.0f32, 4.0, 5.0].as_slice())
+        );
     }
 
     #[test]
@@ -201,7 +224,10 @@ mod tests {
             seen.extend_from_slice(page.column(1).0);
         }
         assert_eq!(seen, vec![0, 1, 2], "every row appears in exactly one page");
-        assert_eq!(pages.iter().next().unwrap().column(0), ([0u32].as_slice(), [3.0f32].as_slice()));
+        assert_eq!(
+            pages.iter().next().unwrap().column(0),
+            ([0u32].as_slice(), [3.0f32].as_slice())
+        );
     }
 
     #[test]

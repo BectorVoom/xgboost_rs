@@ -175,8 +175,12 @@ impl<'a> ColMaker<'a> {
     fn grow_inner(&mut self, rng: &mut Mt19937, gpair: &[GradientPair], tree: &mut RegTree) {
         let mut expand: Vec<usize> = vec![0];
         self.init_node_stats(&expand, gpair, tree);
-        self.snode[0].weight = self.evaluator.calc_weight(0, self.param, &self.snode[0].stats);
-        self.snode[0].root_gain = self.evaluator.calc_gain(0, self.param, &self.snode[0].stats);
+        self.snode[0].weight = self
+            .evaluator
+            .calc_weight(0, self.param, &self.snode[0].stats);
+        self.snode[0].root_gain = self
+            .evaluator
+            .calc_gain(0, self.param, &self.snode[0].stats);
 
         for depth in 0..self.param.max_depth {
             self.find_split(depth, &expand, gpair, tree, rng);
@@ -342,8 +346,12 @@ impl<'a> ColMaker<'a> {
             let e = self.snode[nid];
             if e.best.loss_chg > RT_EPS {
                 let lr = self.param.learning_rate;
-                let left_weight = self.evaluator.calc_weight(nid, self.param, &e.best.left_sum);
-                let right_weight = self.evaluator.calc_weight(nid, self.param, &e.best.right_sum);
+                let left_weight = self
+                    .evaluator
+                    .calc_weight(nid, self.param, &e.best.left_sum);
+                let right_weight = self
+                    .evaluator
+                    .calc_weight(nid, self.param, &e.best.right_sum);
                 tree.expand_node(
                     nid,
                     e.best.split_index(),
@@ -385,7 +393,15 @@ impl<'a> ColMaker<'a> {
         let backward = direction != DefaultDirection::Right;
 
         if forward {
-            self.enumerate(fid, rows.iter().zip(values), false, expand, slot, gpair, &mut temp);
+            self.enumerate(
+                fid,
+                rows.iter().zip(values),
+                false,
+                expand,
+                slot,
+                gpair,
+                &mut temp,
+            );
         }
         if backward {
             // Only the running sums restart; the best candidate found so far
@@ -451,9 +467,16 @@ impl<'a> ColMaker<'a> {
                     // value — then the previous value is the only threshold
                     // that still separates the two sides.
                     let proposed = (fvalue + e.last_fvalue) * 0.5;
-                    let split_pt = if proposed == fvalue { e.last_fvalue } else { proposed };
-                    let (left, right) =
-                        if backward { (other, e.stats) } else { (e.stats, other) };
+                    let split_pt = if proposed == fvalue {
+                        e.last_fvalue
+                    } else {
+                        proposed
+                    };
+                    let (left, right) = if backward {
+                        (other, e.stats)
+                    } else {
+                        (e.stats, other)
+                    };
                     let gain = self.evaluator.calc_split_gain(nid, fid, p, &left, &right)
                         - self.snode[nid].root_gain;
                     e.best.update(gain, fid, split_pt, backward, left, right);
@@ -475,10 +498,15 @@ impl<'a> ColMaker<'a> {
             {
                 let gap = e.last_fvalue.abs() + RT_EPS;
                 let delta = if backward { -gap } else { gap };
-                let (left, right) = if backward { (other, e.stats) } else { (e.stats, other) };
+                let (left, right) = if backward {
+                    (other, e.stats)
+                } else {
+                    (e.stats, other)
+                };
                 let gain = self.evaluator.calc_split_gain(nid, fid, p, &left, &right)
                     - self.snode[nid].root_gain;
-                e.best.update(gain, fid, e.last_fvalue + delta, backward, left, right);
+                e.best
+                    .update(gain, fid, e.last_fvalue + delta, backward, left, right);
             }
         }
     }

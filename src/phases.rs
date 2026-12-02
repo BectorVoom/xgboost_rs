@@ -23,7 +23,10 @@ impl RoundLog {
         if !enabled() {
             return Self::default();
         }
-        Self { last: Some(Instant::now()), items: Vec::new() }
+        Self {
+            last: Some(Instant::now()),
+            items: Vec::new(),
+        }
     }
 
     /// Close the phase that began at the previous mark under `name`.

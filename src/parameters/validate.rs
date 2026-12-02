@@ -40,7 +40,10 @@ pub(crate) fn finite<T: Bounded>(name: &'static str, value: T) -> Result<()> {
     if value.is_valid_number() {
         Ok(())
     } else {
-        Err(Error::invalid(name, format!("must be a finite number, got {value}")))
+        Err(Error::invalid(
+            name,
+            format!("must be a finite number, got {value}"),
+        ))
     }
 }
 
@@ -48,7 +51,10 @@ pub(crate) fn finite<T: Bounded>(name: &'static str, value: T) -> Result<()> {
 pub(crate) fn ge<T: Bounded>(name: &'static str, value: T, lower: T) -> Result<()> {
     finite(name, value)?;
     if value < lower {
-        return Err(Error::invalid(name, format!("must be >= {lower}, got {value}")));
+        return Err(Error::invalid(
+            name,
+            format!("must be >= {lower}, got {value}"),
+        ));
     }
     Ok(())
 }
@@ -57,7 +63,10 @@ pub(crate) fn ge<T: Bounded>(name: &'static str, value: T, lower: T) -> Result<(
 pub(crate) fn gt<T: Bounded>(name: &'static str, value: T, lower: T) -> Result<()> {
     finite(name, value)?;
     if value <= lower {
-        return Err(Error::invalid(name, format!("must be > {lower}, got {value}")));
+        return Err(Error::invalid(
+            name,
+            format!("must be > {lower}, got {value}"),
+        ));
     }
     Ok(())
 }
@@ -66,7 +75,10 @@ pub(crate) fn gt<T: Bounded>(name: &'static str, value: T, lower: T) -> Result<(
 pub(crate) fn le<T: Bounded>(name: &'static str, value: T, upper: T) -> Result<()> {
     finite(name, value)?;
     if value > upper {
-        return Err(Error::invalid(name, format!("must be <= {upper}, got {value}")));
+        return Err(Error::invalid(
+            name,
+            format!("must be <= {upper}, got {value}"),
+        ));
     }
     Ok(())
 }
@@ -84,7 +96,12 @@ pub(crate) fn closed<T: Bounded>(name: &'static str, value: T, lower: T, upper: 
 }
 
 /// `lower <= value < upper`.
-pub(crate) fn half_open<T: Bounded>(name: &'static str, value: T, lower: T, upper: T) -> Result<()> {
+pub(crate) fn half_open<T: Bounded>(
+    name: &'static str,
+    value: T,
+    lower: T,
+    upper: T,
+) -> Result<()> {
     finite(name, value)?;
     if value < lower || value >= upper {
         return Err(Error::invalid(
@@ -102,7 +119,10 @@ pub(crate) fn half_open<T: Bounded>(name: &'static str, value: T, lower: T, uppe
 pub(crate) fn ratio(name: &'static str, value: f32) -> Result<()> {
     finite(name, value)?;
     if value <= 0.0 || value > 1.0 {
-        return Err(Error::invalid(name, format!("must be in (0, 1], got {value}")));
+        return Err(Error::invalid(
+            name,
+            format!("must be in (0, 1], got {value}"),
+        ));
     }
     Ok(())
 }

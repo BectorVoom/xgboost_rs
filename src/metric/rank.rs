@@ -128,7 +128,11 @@ impl Metric for Auc {
             match self.curve {
                 Curve::Roc => {
                     let (fp, tp, auc) = binary_auc(p, y, |i| weight(begin + i), trapezoid);
-                    if fp * tp <= 0.0 { None } else { Some(auc / (fp * tp)) }
+                    if fp * tp <= 0.0 {
+                        None
+                    } else {
+                        Some(auc / (fp * tp))
+                    }
                 }
                 Curve::Pr => {
                     let (mut total_pos, mut total_neg) = (0.0f64, 0.0f64);
@@ -140,9 +144,12 @@ impl Metric for Auc {
                     if total_pos <= 0.0 || total_neg <= 0.0 {
                         return None;
                     }
-                    let (_, _, auc) = binary_auc(p, y, |i| weight(begin + i), |a, b, c, d| {
-                        delta_pr_auc(a, b, c, d, total_pos)
-                    });
+                    let (_, _, auc) = binary_auc(
+                        p,
+                        y,
+                        |i| weight(begin + i),
+                        |a, b, c, d| delta_pr_auc(a, b, c, d, total_pos),
+                    );
                     Some(auc)
                 }
             }
@@ -178,7 +185,11 @@ impl Metric for Auc {
                 valid += group_weight(g);
             }
         }
-        if valid == 0.0 { f64::NAN } else { (sum / valid).min(1.0) }
+        if valid == 0.0 {
+            f64::NAN
+        } else {
+            (sum / valid).min(1.0)
+        }
     }
 }
 
@@ -219,7 +230,13 @@ impl RankScore {
         if minus {
             name.push('-');
         }
-        Self { score, top_n, minus, exp_gain: true, name }
+        Self {
+            score,
+            top_n,
+            minus,
+            exp_gain: true,
+            name,
+        }
     }
 
     pub fn precision(top_n: Option<u32>) -> Self {
@@ -355,7 +372,10 @@ pub struct Ams {
 
 impl Ams {
     pub fn new(ratio: f32) -> Self {
-        Self { ratio, name: format!("ams@{ratio}") }
+        Self {
+            ratio,
+            name: format!("ams@{ratio}"),
+        }
     }
 }
 
@@ -435,7 +455,10 @@ mod tests {
             acc += s;
             ptr.push(acc);
         }
-        MetaInfo { group_ptr: ptr, ..binary(labels) }
+        MetaInfo {
+            group_ptr: ptr,
+            ..binary(labels)
+        }
     }
 
     #[test]
@@ -454,7 +477,10 @@ mod tests {
         let got = m.eval(&[4.0, 3.0, 2.0, 1.0], &d);
         assert!((got - 0.75).abs() < 1e-9, "{got}");
         let got = m.eval(&[1.0, 1.0, 1.0, 1.0], &d);
-        assert!((got - 0.5).abs() < 1e-9, "all-tied predictions score 0.5, got {got}");
+        assert!(
+            (got - 0.5).abs() < 1e-9,
+            "all-tied predictions score 0.5, got {got}"
+        );
     }
 
     #[test]
@@ -470,7 +496,10 @@ mod tests {
         let good = m.eval(&[0.9, 0.8, 0.2, 0.1], &d);
         let bad = m.eval(&[0.1, 0.2, 0.8, 0.9], &d);
         assert!(good > bad, "{good} vs {bad}");
-        assert!((good - 1.0).abs() < 1e-6, "a perfect ranking gives 1, got {good}");
+        assert!(
+            (good - 1.0).abs() < 1e-6,
+            "a perfect ranking gives 1, got {good}"
+        );
     }
 
     #[test]

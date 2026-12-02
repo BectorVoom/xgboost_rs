@@ -250,7 +250,6 @@ impl GHistIndex {
             })
             .collect()
     }
-
 }
 
 /// Feature-local bin of one stored value.
@@ -307,7 +306,11 @@ pub fn build_gradient_index_with(
 
     // Sparse rows keep the source matrix's row offsets; dense rows are implied
     // by the stride.
-    let row_ptr = if is_dense { Vec::new() } else { dmat.row_ptr.clone() };
+    let row_ptr = if is_dense {
+        Vec::new()
+    } else {
+        dmat.row_ptr.clone()
+    };
     let offsets: Vec<u32> = cuts.cut_ptrs[..num_col].to_vec();
 
     // Bin once, row-major and feature-local. Both the row-major index and its
@@ -355,9 +358,16 @@ pub fn build_gradient_index_with(
 
     let columns = build_column_index(dmat, cuts, &local, is_dense, sparse_threshold);
 
-    let max_feature_bins = (0..num_col).map(|f| cuts.feature_bins(f)).max().unwrap_or(0);
+    let max_feature_bins = (0..num_col)
+        .map(|f| cuts.feature_bins(f))
+        .max()
+        .unwrap_or(0);
     let (index, offsets, row_stride) = if is_dense {
-        (BinStorage::from_u32(local, max_feature_bins), offsets, num_col)
+        (
+            BinStorage::from_u32(local, max_feature_bins),
+            offsets,
+            num_col,
+        )
     } else {
         // Sparse rows do not imply their feature from position, so the
         // row-major index holds global bins.
@@ -367,7 +377,11 @@ pub fn build_gradient_index_with(
                 *bin += offsets[dmat.index[k] as usize];
             });
         });
-        (BinStorage::from_u32(global, cuts.total_bins()), Vec::new(), 0)
+        (
+            BinStorage::from_u32(global, cuts.total_bins()),
+            Vec::new(),
+            0,
+        )
     };
 
     Ok(GHistIndex {
@@ -394,7 +408,10 @@ fn build_column_index(
     let n_rows = dmat.num_row();
     let n_features = dmat.num_col();
     let counts = dmat.column_sizes();
-    let max_feature_bins = (0..n_features).map(|f| cuts.feature_bins(f)).max().unwrap_or(0);
+    let max_feature_bins = (0..n_features)
+        .map(|f| cuts.feature_bins(f))
+        .max()
+        .unwrap_or(0);
     // A dense column needs one extra value to mark an absent entry; a matrix
     // with no missing values needs none.
     let (missing, n_values) = if is_dense {
@@ -406,8 +423,9 @@ fn build_column_index(
     // `ColumnMatrix::InitStorage`: a column with fewer stored values than
     // `sparse_threshold * n_rows` is worth the binary search.
     let limit = sparse_threshold * n_rows as f64;
-    let sparse: Vec<bool> =
-        (0..n_features).map(|f| (counts[f] as f64) < limit).collect();
+    let sparse: Vec<bool> = (0..n_features)
+        .map(|f| (counts[f] as f64) < limit)
+        .collect();
 
     let mut data_ptr = Vec::with_capacity(n_features + 1);
     let mut row_ptr = Vec::with_capacity(n_features + 1);
@@ -453,44 +471,45 @@ fn build_column_index(
     }
 
     crate::threading::install(|| {
-        jobs.into_par_iter().for_each(|(first, last, d_out, r_out)| {
-            // Where each column of this group starts inside the group's slices.
-            let d_base = data_ptr[first];
-            let r_base = row_ptr[first];
-            // Fill position of each sparse column, so its row ids stay
-            // ascending.
-            let mut fill = vec![0usize; last - first];
+        jobs.into_par_iter()
+            .for_each(|(first, last, d_out, r_out)| {
+                // Where each column of this group starts inside the group's slices.
+                let d_base = data_ptr[first];
+                let r_base = row_ptr[first];
+                // Fill position of each sparse column, so its row ids stay
+                // ascending.
+                let mut fill = vec![0usize; last - first];
 
-            let mut place = |col: usize, r: usize, v: u32, fill: &mut [usize]| {
-                let j = col - first;
-                if sparse[col] {
-                    let k = fill[j];
-                    fill[j] = k + 1;
-                    d_out[data_ptr[col] - d_base + k] = v;
-                    r_out[row_ptr[col] - r_base + k] = r as u32;
-                } else {
-                    d_out[data_ptr[col] - d_base + r] = v;
-                }
-            };
-
-            if is_dense {
-                for r in 0..n_rows {
-                    for col in first..last {
-                        place(col, r, local[r * n_features + col], &mut fill);
+                let mut place = |col: usize, r: usize, v: u32, fill: &mut [usize]| {
+                    let j = col - first;
+                    if sparse[col] {
+                        let k = fill[j];
+                        fill[j] = k + 1;
+                        d_out[data_ptr[col] - d_base + k] = v;
+                        r_out[row_ptr[col] - r_base + k] = r as u32;
+                    } else {
+                        d_out[data_ptr[col] - d_base + r] = v;
                     }
-                }
-            } else {
-                for r in 0..n_rows {
-                    let (b, e) = (dmat.row_ptr[r], dmat.row_ptr[r + 1]);
-                    for k in b..e {
-                        let col = dmat.index[k] as usize;
-                        if col >= first && col < last {
-                            place(col, r, local[k], &mut fill);
+                };
+
+                if is_dense {
+                    for r in 0..n_rows {
+                        for col in first..last {
+                            place(col, r, local[r * n_features + col], &mut fill);
+                        }
+                    }
+                } else {
+                    for r in 0..n_rows {
+                        let (b, e) = (dmat.row_ptr[r], dmat.row_ptr[r + 1]);
+                        for k in b..e {
+                            let col = dmat.index[k] as usize;
+                            if col >= first && col < last {
+                                place(col, r, local[k], &mut fill);
+                            }
                         }
                     }
                 }
-            }
-        });
+            });
     });
 
     ColumnIndex {
@@ -516,7 +535,10 @@ mod tests {
         let gi = build_gradient_index(&d, &cuts).unwrap();
         assert!(gi.is_dense);
         let bins: Vec<u32> = (0..64).map(|r| gi.row_global_bins(r)[0]).collect();
-        assert!(bins.windows(2).all(|w| w[0] <= w[1]), "bins must not decrease with value");
+        assert!(
+            bins.windows(2).all(|w| w[0] <= w[1]),
+            "bins must not decrease with value"
+        );
         assert_eq!(*bins.first().unwrap(), 0);
         assert_eq!(*bins.last().unwrap() as usize, cuts.feature_bins(0) - 1);
     }
@@ -561,7 +583,11 @@ mod tests {
         let x: Vec<f32> = (0..rows * cols)
             .map(|i| {
                 let (r, c) = (i / cols, i % cols);
-                if (r * (c + 1)) % (c + 2) == 0 { ((i * 37) % 97) as f32 } else { f32::NAN }
+                if (r * (c + 1)) % (c + 2) == 0 {
+                    ((i * 37) % 97) as f32
+                } else {
+                    f32::NAN
+                }
             })
             .collect();
         let d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
@@ -573,8 +599,15 @@ mod tests {
         let all_sparse = build_gradient_index_with(&d, &cuts, 1.0).unwrap();
         let mixed = build_gradient_index_with(&d, &cuts, 0.5).unwrap();
 
-        assert_eq!(all_dense.sparse_columns(), 0, "threshold 0 keeps every column dense");
-        assert!(all_sparse.sparse_columns() > 0, "threshold 1 stores sparse columns sparsely");
+        assert_eq!(
+            all_dense.sparse_columns(),
+            0,
+            "threshold 0 keeps every column dense"
+        );
+        assert!(
+            all_sparse.sparse_columns() > 0,
+            "threshold 1 stores sparse columns sparsely"
+        );
         assert!(
             mixed.sparse_columns() > 0 && mixed.sparse_columns() < cols,
             "0.5 should split the columns between the layouts, got {}",
@@ -584,7 +617,11 @@ mod tests {
         for f in 0..cols as u32 {
             for r in 0..rows {
                 let expected = all_dense.columns.get(f, r);
-                assert_eq!(all_sparse.columns.get(f, r), expected, "feature {f} row {r}");
+                assert_eq!(
+                    all_sparse.columns.get(f, r),
+                    expected,
+                    "feature {f} row {r}"
+                );
                 assert_eq!(mixed.columns.get(f, r), expected, "feature {f} row {r}");
             }
         }
@@ -596,7 +633,13 @@ mod tests {
         let (rows, cols) = (500usize, 4usize);
         // Every column is mostly missing.
         let x: Vec<f32> = (0..rows * cols)
-            .map(|i| if i % 10 == 0 { (i % 50) as f32 } else { f32::NAN })
+            .map(|i| {
+                if i % 10 == 0 {
+                    (i % 50) as f32
+                } else {
+                    f32::NAN
+                }
+            })
             .collect();
         let d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
         let cuts = build_cuts(&d, 32).unwrap();

@@ -11,11 +11,11 @@
 //! the chunking was written for — it expands one node at a time, so it has the
 //! fewest tasks to spread and the most to gain.
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, GeneralParameters, GrowPolicy, LearningTaskParameters,
     TrainingParameters, TreeBoosterParameters, VerboseEval, Verbosity,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// FNV-1a over the serialised model, so a digest is stable across machines and
 /// a mismatch names a single number rather than a page of JSON.
@@ -42,7 +42,10 @@ fn data(rows: usize, cols: usize) -> DMatrix {
     let y: Vec<f32> = (0..rows)
         .map(|r| {
             let row = &x[r * cols..(r + 1) * cols];
-            row.iter().enumerate().map(|(c, v)| v / (c + 1) as f32).sum::<f32>()
+            row.iter()
+                .enumerate()
+                .map(|(c, v)| v / (c + 1) as f32)
+                .sum::<f32>()
                 + row[0] * row[cols - 1]
         })
         .collect();
@@ -69,14 +72,20 @@ fn model(grow_policy: GrowPolicy, max_depth: u32, max_leaves: u32) -> String {
                 max_leaves,
                 ..Default::default()
             }),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning: LearningTaskParameters::default(),
         },
         num_boost_round: 6,
         verbose_eval: VerboseEval::Silent,
         ..Default::default()
     };
-    api::train(&params, &d, &[]).expect("training failed").0.save_model()
+    api::train(&params, &d, &[])
+        .expect("training failed")
+        .0
+        .save_model()
 }
 
 /// Compare a policy's digests, reporting every mismatch at once.
@@ -147,6 +156,10 @@ fn both_policies_are_thread_independent() {
         // `tests/determinism.rs`, which runs a fresh process per thread count.
         let a = model(policy, 0, 64);
         let b = model(policy, 0, 64);
-        assert_eq!(digest(&a), digest(&b), "{policy} is not reproducible in one process");
+        assert_eq!(
+            digest(&a),
+            digest(&b),
+            "{policy} is not reproducible in one process"
+        );
     }
 }

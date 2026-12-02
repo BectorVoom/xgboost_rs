@@ -7,19 +7,19 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
-use xgboost_rs::DMatrix;
-use xgboost_rs::data::cuts::build_cuts;
-use xgboost_rs::data::gradient_index::build_gradient_index;
-use xgboost_rs::gpu::{DeviceRows, GradientPairInt64};
-use xgboost_rs::gpu::ellpack::{EllpackLayout, build_ellpack};
-use xgboost_rs::gpu::histogram::{HistogramBuilder, NodeHistJob};
-use xgboost_rs::reference::{Rng, cpu_histogram, random_matrix};
+use xgboost_cubecl::DMatrix;
+use xgboost_cubecl::data::cuts::build_cuts;
+use xgboost_cubecl::data::gradient_index::build_gradient_index;
+use xgboost_cubecl::gpu::DefaultRuntime as R;
+use xgboost_cubecl::gpu::ellpack::{EllpackLayout, build_ellpack};
+use xgboost_cubecl::gpu::histogram::{HistogramBuilder, NodeHistJob};
+use xgboost_cubecl::gpu::{DeviceRows, GradientPairInt64};
+use xgboost_cubecl::reference::{Rng, cpu_histogram, random_matrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
 fn client() -> ComputeClient<R> {
-    xgboost_rs::gpu::default_client(0)
+    xgboost_cubecl::gpu::default_client(0)
 }
 
 /// A matrix with `missing_rate` of its entries absent.
@@ -46,16 +46,18 @@ fn matrix(rows: usize, cols: usize, missing_rate: f32, seed: u64) -> DMatrix {
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
 fn ellpack_bins_match_the_cpu_gradient_index() {
-    for (rows, cols, missing, max_bin) in
-        [(500usize, 6usize, 0.0f32, 32u32), (700, 5, 0.3, 64), (300, 9, 0.6, 16)]
-    {
+    for (rows, cols, missing, max_bin) in [
+        (500usize, 6usize, 0.0f32, 32u32),
+        (700, 5, 0.3, 64),
+        (300, 9, 0.6, 16),
+    ] {
         let d = matrix(rows, cols, missing, 41 + rows as u64);
         let cuts = build_cuts(&d, max_bin).unwrap();
         let gi = build_gradient_index(&d, &cuts).unwrap();
@@ -69,7 +71,11 @@ fn ellpack_bins_match_the_cpu_gradient_index() {
         let holes = binned < rows * cols;
         assert_eq!(
             ell.layout,
-            if holes { EllpackLayout::DenseCompressed } else { EllpackLayout::Dense },
+            if holes {
+                EllpackLayout::DenseCompressed
+            } else {
+                EllpackLayout::Dense
+            },
             "layout for missing rate {missing}"
         );
 
@@ -119,10 +125,8 @@ fn frontier_slots_accumulate_independently() {
     ];
 
     let n_bins = m.n_bins() as usize;
-    let frontier = client.create_from_slice(bytemuck::cast_slice(&vec![
-        0u32;
-        n_bins * 4 * sets.len()
-    ]));
+    let frontier =
+        client.create_from_slice(bytemuck::cast_slice(&vec![0u32; n_bins * 4 * sets.len()]));
 
     for (slot, rows) in sets.iter().enumerate() {
         let dev_rows = engine.upload_rows(rows);
@@ -196,7 +200,15 @@ fn builds_one_child_and_subtracts_the_sibling() {
         n_bins * 2,
         0,
     );
-    engine.subtract_into(&parent_buf, n_bins, 0, &frontier, n_bins * 2, 0, n_bins as u32);
+    engine.subtract_into(
+        &parent_buf,
+        n_bins,
+        0,
+        &frontier,
+        n_bins * 2,
+        0,
+        n_bins as u32,
+    );
 
     let bytes = client.read_one_unchecked(frontier);
     let words: &[u32] = bytemuck::cast_slice(&bytes);
@@ -210,8 +222,16 @@ fn builds_one_child_and_subtracts_the_sibling() {
             .collect()
     };
 
-    assert_eq!(read_slot(0), cpu_histogram(&m, &gpairs, &all[split..]), "built child");
-    assert_eq!(read_slot(1), cpu_histogram(&m, &gpairs, &all[..split]), "subtracted sibling");
+    assert_eq!(
+        read_slot(0),
+        cpu_histogram(&m, &gpairs, &all[split..]),
+        "built child"
+    );
+    assert_eq!(
+        read_slot(1),
+        cpu_histogram(&m, &gpairs, &all[..split]),
+        "subtracted sibling"
+    );
 }
 
 /// The batched path: a whole level's histograms in one launch, and a whole
@@ -277,7 +297,14 @@ fn a_whole_level_builds_and_subtracts_in_one_launch_each() {
             slot: (i * 2 * n_bins) as u32,
         })
         .collect();
-    engine.build_into_batch(&dev_gpairs, &ridx, all.len(), &jobs, &frontier, frontier_bins);
+    engine.build_into_batch(
+        &dev_gpairs,
+        &ridx,
+        all.len(),
+        &jobs,
+        &frontier,
+        frontier_bins,
+    );
     engine.subtract_batch(
         &parent_buf,
         n_bins * parents.len(),
@@ -285,7 +312,11 @@ fn a_whole_level_builds_and_subtracts_in_one_launch_each() {
         frontier_bins,
         &(0..parents.len())
             .map(|i| {
-                ((i * n_bins) as u32, (i * 2 * n_bins) as u32, ((i * 2 + 1) * n_bins) as u32)
+                (
+                    (i * n_bins) as u32,
+                    (i * 2 * n_bins) as u32,
+                    ((i * 2 + 1) * n_bins) as u32,
+                )
             })
             .collect::<Vec<_>>(),
         None,

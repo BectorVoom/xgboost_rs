@@ -133,8 +133,14 @@ impl PositionBias {
             if lj0 >= EPS64 {
                 self.tj_minus[i] = (self.lj[i] / lj0).powf(self.regularizer);
             }
-            debug_assert!(self.ti_plus[i].is_finite(), "propensity diverged at position {i}");
-            debug_assert!(self.tj_minus[i].is_finite(), "propensity diverged at position {i}");
+            debug_assert!(
+                self.ti_plus[i].is_finite(),
+                "propensity diverged at position {i}"
+            );
+            debug_assert!(
+                self.tj_minus[i].is_finite(),
+                "propensity diverged at position {i}"
+            );
         }
         self.li.fill(0.0);
         self.lj.fill(0.0);
@@ -156,7 +162,12 @@ pub struct LambdaRank {
 
 impl LambdaRank {
     pub fn new(loss: RankLoss, param: LambdaRankParameters) -> Self {
-        Self { loss, param, bias: None, pair_seed: 0 }
+        Self {
+            loss,
+            param,
+            bias: None,
+            pair_seed: 0,
+        }
     }
 
     /// `RankingCache::MaxPositionSize` — how many positions the bias is
@@ -165,11 +176,14 @@ impl LambdaRank {
         if self.has_truncation() {
             return self.num_pair();
         }
-        let max_group =
-            info.groups().into_iter().map(|(b, e)| e - b).max().unwrap_or(0);
+        let max_group = info
+            .groups()
+            .into_iter()
+            .map(|(b, e)| e - b)
+            .max()
+            .unwrap_or(0);
         max_group.min(MAX_TRACKED_POSITIONS)
     }
-
 
     /// Pairs per sample, resolving the method-dependent default.
     fn num_pair(&self) -> usize {
@@ -182,7 +196,11 @@ impl LambdaRank {
 
     /// `LambdaRankParam::TopK` — the truncation level, or the whole list.
     fn top_k(&self) -> usize {
-        if self.has_truncation() { self.num_pair() } else { usize::MAX }
+        if self.has_truncation() {
+            self.num_pair()
+        } else {
+            usize::MAX
+        }
     }
 
     /// Sort each group's rows by descending prediction, ties to the lower row
@@ -209,7 +227,12 @@ impl LambdaRank {
         let topk = self.top_k().min(sorted.len());
         let mut idcg = 0.0f64;
         for (i, &y) in sorted.iter().take(topk).enumerate() {
-            idcg += dcg_discount(i) * if self.param.ndcg_exp_gain { dcg_gain(y) } else { y as f64 };
+            idcg += dcg_discount(i)
+                * if self.param.ndcg_exp_gain {
+                    dcg_gain(y)
+                } else {
+                    y as f64
+                };
         }
         if idcg == 0.0 { 0.0 } else { 1.0 / idcg }
     }
@@ -243,7 +266,13 @@ impl LambdaRank {
         rank_low: usize,
         inv_idcg: f64,
     ) -> f64 {
-        let gain = |y: f32| if self.param.ndcg_exp_gain { dcg_gain(y) } else { y as f64 };
+        let gain = |y: f32| {
+            if self.param.ndcg_exp_gain {
+                dcg_gain(y)
+            } else {
+                y as f64
+            }
+        };
         let (dh, dl) = (dcg_discount(rank_high), dcg_discount(rank_low));
         let original = gain(y_high) * dh + gain(y_low) * dl;
         let changed = gain(y_low) * dh + gain(y_high) * dl;
@@ -296,7 +325,13 @@ impl Objective for LambdaRank {
         self.pair_seed = seed;
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         out.clear();
         out.resize(preds.len(), GradientPair::default());
         if preds.is_empty() {
@@ -309,8 +344,10 @@ impl Objective for LambdaRank {
         // they are moved out of `self` for the duration: the loop borrows
         // `self` immutably for the loss and its parameters.
         if self.param.unbiased && self.bias.is_none() {
-            self.bias =
-                Some(PositionBias::new(self.max_position_size(info), self.param.bias_norm));
+            self.bias = Some(PositionBias::new(
+                self.max_position_size(info),
+                self.param.bias_norm,
+            ));
         }
         let mut bias = self.bias.take();
         // `RankingCache::InitOnCPU`: weights are per query and normalised so
@@ -322,8 +359,11 @@ impl Objective for LambdaRank {
             }
         };
         let sum_weights: f64 = (0..n_groups).map(|g| group_weight(g) as f64).sum();
-        let weight_norm =
-            if sum_weights > 0.0 { n_groups as f64 / sum_weights } else { 1.0 };
+        let weight_norm = if sum_weights > 0.0 {
+            n_groups as f64 / sum_weights
+        } else {
+            1.0
+        };
 
         for (g, group) in groups.iter().enumerate() {
             let cnt = group.rank.len();
@@ -335,7 +375,11 @@ impl Objective for LambdaRank {
             let g_preds = &preds[begin..begin + cnt];
             let g_out = &mut out[begin..begin + cnt];
 
-            let inv_idcg = if self.loss == RankLoss::Ndcg { self.inv_idcg(labels) } else { 0.0 };
+            let inv_idcg = if self.loss == RankLoss::Ndcg {
+                self.inv_idcg(labels)
+            } else {
+                0.0
+            };
             let map = if self.loss == RankLoss::Map {
                 Some(Self::map_stat(labels, &group.rank))
             } else {
@@ -366,9 +410,9 @@ impl Objective for LambdaRank {
 
                 let mut delta_metric = match (self.loss, &map) {
                     (RankLoss::Pairwise, _) => 1.0,
-                    (RankLoss::Ndcg, _) => {
-                        self.delta_ndcg(y_high, y_low, rank_high, rank_low, inv_idcg).abs()
-                    }
+                    (RankLoss::Ndcg, _) => self
+                        .delta_ndcg(y_high, y_low, rank_high, rank_low, inv_idcg)
+                        .abs(),
                     (RankLoss::Map, Some((n_rel, acc))) => {
                         // MAP's delta is defined with the earlier rank first.
                         let (lo, hi) = (rank_high.min(rank_low), rank_high.max(rank_low));
@@ -421,7 +465,10 @@ impl Objective for LambdaRank {
                     }
                 }
 
-                let pg = GradientPair { grad: lambda as f32, hess: hessian as f32 };
+                let pg = GradientPair {
+                    grad: lambda as f32,
+                    hess: hessian as f32,
+                };
                 g_out[idx_high].grad += pg.grad;
                 g_out[idx_high].hess += pg.hess;
                 // The lower-ranked document takes the opposite push.
@@ -447,7 +494,9 @@ impl Objective for LambdaRank {
                 // Ranks sorted by label, descending: bucket boundaries.
                 let mut y_sorted: Vec<usize> = (0..cnt).collect();
                 y_sorted.sort_by(|&a, &b| {
-                    labels[group.rank[b]].total_cmp(&labels[group.rank[a]]).then_with(|| a.cmp(&b))
+                    labels[group.rank[b]]
+                        .total_cmp(&labels[group.rank[a]])
+                        .then_with(|| a.cmp(&b))
                 });
                 let label_at = |k: usize| labels[group.rank[y_sorted[k]]];
 
@@ -559,9 +608,7 @@ impl Objective for LambdaRank {
                 ),
             ));
         }
-        if self.loss != RankLoss::Ndcg
-            && info.labels.iter().any(|&y| y < 0.0)
-        {
+        if self.loss != RankLoss::Ndcg && info.labels.iter().any(|&y| y < 0.0) {
             return Err(Error::invalid(
                 "objective",
                 format!("`{}` needs non-negative relevance labels", self.name()),
@@ -605,7 +652,10 @@ mod tests {
             // Row 0 is more relevant but scored lower.
             let info = ranked(&[1.0, 0.0], &[2]);
             let g = gradient(&mut obj, &[0.0, 1.0], &info);
-            assert!(g[0].grad < 0.0, "{loss:?}: the relevant row should rise, got {g:?}");
+            assert!(
+                g[0].grad < 0.0,
+                "{loss:?}: the relevant row should rise, got {g:?}"
+            );
             assert!(g[1].grad > 0.0, "{loss:?}: {g:?}");
             assert!(g.iter().all(|p| p.hess > 0.0), "{loss:?}");
         }
@@ -638,7 +688,10 @@ mod tests {
         let info = ranked(&[1.0, 0.0, 1.0, 0.0], &[2, 2]);
         let g = gradient(&mut obj, &[0.0, 1.0, 9.0, -9.0], &info);
         assert!(g[0].grad < 0.0, "the mis-ordered group moves");
-        assert!(g[2].grad.abs() < g[0].grad.abs(), "the ordered group barely moves: {g:?}");
+        assert!(
+            g[2].grad.abs() < g[0].grad.abs(),
+            "the ordered group barely moves: {g:?}"
+        );
     }
 
     #[test]
@@ -650,7 +703,10 @@ mod tests {
         let mut obj = LambdaRank::new(RankLoss::Ndcg, param);
         let info = ranked(&[2.0, 1.0, 0.0, 1.0, 2.0, 0.0], &[6]);
         let preds = [0.1f32, 0.5, 0.2, 0.9, 0.3, 0.4];
-        assert_eq!(gradient(&mut obj, &preds, &info), gradient(&mut obj, &preds, &info));
+        assert_eq!(
+            gradient(&mut obj, &preds, &info),
+            gradient(&mut obj, &preds, &info)
+        );
     }
 
     #[test]
@@ -702,13 +758,26 @@ mod tests {
 
         let mut biased = LambdaRank::new(RankLoss::Ndcg, LambdaRankParameters::default());
         gradient(&mut biased, &preds, &info);
-        assert!(biased.bias.is_none(), "an ordinary fit tracks no position bias");
+        assert!(
+            biased.bias.is_none(),
+            "an ordinary fit tracks no position bias"
+        );
 
         let mut unbiased = LambdaRank::new(RankLoss::Ndcg, unbiased_params(1.0));
         gradient(&mut unbiased, &preds, &info);
-        let bias = unbiased.bias.as_ref().expect("an unbiased fit tracks position bias");
-        assert_eq!(bias.size(), unbiased.num_pair(), "topk bounds the tracked positions");
-        assert_eq!(bias.ti_plus[0], 1.0, "position 0 is the normalisation point");
+        let bias = unbiased
+            .bias
+            .as_ref()
+            .expect("an unbiased fit tracks position bias");
+        assert_eq!(
+            bias.size(),
+            unbiased.num_pair(),
+            "topk bounds the tracked positions"
+        );
+        assert_eq!(
+            bias.ti_plus[0], 1.0,
+            "position 0 is the normalisation point"
+        );
     }
 
     /// The propensities start uniform, so the first round's gradients match a
@@ -719,7 +788,11 @@ mod tests {
         let preds = [0.4f32, 0.1, 0.3, 0.2];
 
         let mut biased = LambdaRank::new(RankLoss::Ndcg, {
-            LambdaRankParameters { normalization: false, score_normalization: false, ..Default::default() }
+            LambdaRankParameters {
+                normalization: false,
+                score_normalization: false,
+                ..Default::default()
+            }
         });
         let mut unbiased = LambdaRank::new(RankLoss::Ndcg, unbiased_params(1.0));
 
@@ -755,7 +828,9 @@ mod tests {
         let bias = obj.bias.as_ref().unwrap();
         assert_eq!(bias.ti_plus[0], 1.0);
         assert!(
-            bias.ti_plus[..16].iter().all(|t| t.is_finite() && *t >= 0.0),
+            bias.ti_plus[..16]
+                .iter()
+                .all(|t| t.is_finite() && *t >= 0.0),
             "propensities stay finite and non-negative: {:?}",
             &bias.ti_plus[..16]
         );
@@ -787,8 +862,14 @@ mod tests {
         // back towards 1.
         let sharp = estimate(0.0);
         let soft = estimate(9.0);
-        assert!(sharp < soft, "bias_norm=0 should move further than 9: {sharp} vs {soft}");
-        assert!(soft <= 1.0, "the estimate never exceeds the normalised first position");
+        assert!(
+            sharp < soft,
+            "bias_norm=0 should move further than 9: {sharp} vs {soft}"
+        );
+        assert!(
+            soft <= 1.0,
+            "the estimate never exceeds the normalised first position"
+        );
     }
 
     /// An untruncated fit bounds the tracked positions by the longest group and

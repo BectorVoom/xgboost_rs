@@ -48,7 +48,11 @@ impl Kind {
             // `EvalError::Name` drops the argument at the default threshold, so
             // `error@0.5` and `error` report the same name.
             Self::Error { threshold } => {
-                if threshold == 0.5 { "error".to_owned() } else { format!("error@{threshold}") }
+                if threshold == 0.5 {
+                    "error".to_owned()
+                } else {
+                    format!("error@{threshold}")
+                }
             }
             Self::PoissonNegLogLik => "poisson-nloglik".to_owned(),
             Self::GammaNegLogLik => "gamma-nloglik".to_owned(),
@@ -78,14 +82,22 @@ impl Kind {
                 // `xlogy(-y, p) + xlogy(-(1 - y), 1 - p)`: a zero coefficient
                 // contributes nothing even where the logarithm would diverge.
                 let xlogy = |x: f32, y: f32| -> f64 {
-                    if x == 0.0 { 0.0 } else { (x * y.max(1e-16).ln()) as f64 }
+                    if x == 0.0 {
+                        0.0
+                    } else {
+                        (x * y.max(1e-16).ln()) as f64
+                    }
                 };
                 xlogy(-label, pred) + xlogy(-(1.0 - label), 1.0 - pred)
             }
             // Labels are assumed to be in [0, 1]: a prediction above the
             // threshold is wrong by `1 - label`, below it by `label`.
             Self::Error { threshold } => {
-                if pred > threshold { (1.0 - label) as f64 } else { label as f64 }
+                if pred > threshold {
+                    (1.0 - label) as f64
+                } else {
+                    label as f64
+                }
             }
             Self::PoissonNegLogLik => {
                 let py = pred.max(1e-16) as f64;
@@ -118,7 +130,11 @@ impl Kind {
         match self {
             // The two squared losses take a root.
             Self::Rmse | Self::Rmsle => {
-                if wsum == 0.0 { esum.sqrt() } else { (esum / wsum).sqrt() }
+                if wsum == 0.0 {
+                    esum.sqrt()
+                } else {
+                    (esum / wsum).sqrt()
+                }
             }
             // The deviance is twice the mean.
             Self::GammaDeviance => 2.0 * esum / if wsum <= 0.0 { RT_EPS as f64 } else { wsum },
@@ -130,10 +146,10 @@ impl Kind {
 /// `log(Gamma(x))` — Lanczos approximation, accurate well past `f32`.
 fn log_gamma(x: f64) -> f64 {
     const G: [f64; 9] = [
-        0.999_999_999_999_809_93,
+        0.999_999_999_999_809_9,
         676.520_368_121_885_1,
         -1_259.139_216_722_402_8,
-        771.323_428_777_653_13,
+        771.323_428_777_653_1,
         -176.615_029_162_140_6,
         12.507_343_278_686_905,
         -0.138_571_095_265_720_12,
@@ -163,7 +179,10 @@ pub struct Elementwise {
 
 impl Elementwise {
     pub fn new(kind: Kind) -> Self {
-        Self { kind, name: kind.name() }
+        Self {
+            kind,
+            name: kind.name(),
+        }
     }
 }
 
@@ -194,11 +213,19 @@ pub struct PinballLoss {
 
 impl PinballLoss {
     pub fn quantile() -> Self {
-        Self { squared: false, alpha: Vec::new(), name: "quantile" }
+        Self {
+            squared: false,
+            alpha: Vec::new(),
+            name: "quantile",
+        }
     }
 
     pub fn expectile() -> Self {
-        Self { squared: true, alpha: Vec::new(), name: "expectile" }
+        Self {
+            squared: true,
+            alpha: Vec::new(),
+            name: "expectile",
+        }
     }
 
     /// Pin the alphas the fit is using. Without them the metric spreads the
@@ -285,9 +312,15 @@ mod tests {
     #[test]
     fn mae_and_mape_measure_absolute_and_relative_error() {
         // Residuals of 2 and 1.
-        assert_eq!(Elementwise::new(Kind::Mae).eval(&[3.0, 0.0], &info(&[1.0, 1.0], None)), 1.5);
+        assert_eq!(
+            Elementwise::new(Kind::Mae).eval(&[3.0, 0.0], &info(&[1.0, 1.0], None)),
+            1.5
+        );
         // |(10 - 5)/10| = 0.5 and |(2 - 1)/2| = 0.5.
-        assert_eq!(Elementwise::new(Kind::Mape).eval(&[5.0, 1.0], &info(&[10.0, 2.0], None)), 0.5);
+        assert_eq!(
+            Elementwise::new(Kind::Mape).eval(&[5.0, 1.0], &info(&[10.0, 2.0], None)),
+            0.5
+        );
     }
 
     #[test]
@@ -306,17 +339,32 @@ mod tests {
     fn the_error_threshold_moves_the_decision_boundary() {
         let d = info(&[1.0, 1.0], None);
         let preds = [0.6f32, 0.4];
-        assert_eq!(Elementwise::new(Kind::Error { threshold: 0.5 }).eval(&preds, &d), 0.5);
+        assert_eq!(
+            Elementwise::new(Kind::Error { threshold: 0.5 }).eval(&preds, &d),
+            0.5
+        );
         // Raising the threshold rejects both predictions.
-        assert_eq!(Elementwise::new(Kind::Error { threshold: 0.7 }).eval(&preds, &d), 1.0);
+        assert_eq!(
+            Elementwise::new(Kind::Error { threshold: 0.7 }).eval(&preds, &d),
+            1.0
+        );
         // Lowering it accepts both.
-        assert_eq!(Elementwise::new(Kind::Error { threshold: 0.3 }).eval(&preds, &d), 0.0);
+        assert_eq!(
+            Elementwise::new(Kind::Error { threshold: 0.3 }).eval(&preds, &d),
+            0.0
+        );
     }
 
     #[test]
     fn the_error_metric_only_names_a_non_default_threshold() {
-        assert_eq!(Elementwise::new(Kind::Error { threshold: 0.5 }).name(), "error");
-        assert_eq!(Elementwise::new(Kind::Error { threshold: 0.7 }).name(), "error@0.7");
+        assert_eq!(
+            Elementwise::new(Kind::Error { threshold: 0.5 }).name(),
+            "error"
+        );
+        assert_eq!(
+            Elementwise::new(Kind::Error { threshold: 0.7 }).name(),
+            "error@0.7"
+        );
     }
 
     #[test]
@@ -324,7 +372,11 @@ mod tests {
         // log(Gamma(n + 1)) = log(n!).
         for (n, fact) in [(0u32, 1.0f64), (1, 1.0), (4, 24.0), (6, 720.0)] {
             let got = log_gamma(n as f64 + 1.0);
-            assert!((got - fact.ln()).abs() < 1e-9, "n = {n}: {got} vs {}", fact.ln());
+            assert!(
+                (got - fact.ln()).abs() < 1e-9,
+                "n = {n}: {got} vs {}",
+                fact.ln()
+            );
         }
     }
 
@@ -385,6 +437,10 @@ mod tests {
             ..Default::default()
         };
         let m = Elementwise::new(Kind::Mae);
-        assert_eq!(m.eval(&[1.0, 5.0, 1.0, 5.0], &d), 0.5, "half the outputs are off by one");
+        assert_eq!(
+            m.eval(&[1.0, 5.0, 1.0, 5.0], &d),
+            0.5,
+            "half the outputs are off by one"
+        );
     }
 }

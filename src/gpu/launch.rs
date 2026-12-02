@@ -187,7 +187,10 @@ pub fn elementwise_with_work<R: Runtime>(
         return (CubeCount::Static(1, 1, 1), CubeDim::new_1d(1));
     }
     let cube_dim = CubeDim::new_1d(units_per_cube(client, lanes, work_per_lane));
-    (cubecl::calculate_cube_count_elemwise(client, lanes, cube_dim), cube_dim)
+    (
+        cubecl::calculate_cube_count_elemwise(client, lanes, cube_dim),
+        cube_dim,
+    )
 }
 
 /// Units per workgroup for `lanes` units of `work_per_lane` scalar operations.
@@ -203,7 +206,11 @@ pub fn elementwise_with_work<R: Runtime>(
 ///
 /// `work_per_lane` survives only as the "is this worth any threads at all"
 /// test, which is a single extra width (1) rather than one per size.
-fn units_per_cube<R: Runtime>(client: &ComputeClient<R>, lanes: usize, work_per_lane: usize) -> u32 {
+fn units_per_cube<R: Runtime>(
+    client: &ComputeClient<R>,
+    lanes: usize,
+    work_per_lane: usize,
+) -> u32 {
     if has_planes(client) {
         return block_1d(client, PREFERRED_BLOCK);
     }
@@ -256,7 +263,11 @@ pub fn block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
 /// one core. So it gets [`serial_width`] there and a plane-aligned block
 /// elsewhere.
 pub fn free_block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
-    if has_planes(client) { block_1d(client, preferred) } else { serial_width(client) }
+    if has_planes(client) {
+        block_1d(client, preferred)
+    } else {
+        serial_width(client)
+    }
 }
 
 /// The cube width the serial shape runs at: every core on a plane-less

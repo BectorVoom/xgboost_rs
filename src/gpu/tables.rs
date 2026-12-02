@@ -107,7 +107,9 @@ pub(crate) mod cuda_direct {
     /// the size decision is the caller's.
     pub fn applies<R: Runtime>(client: &ComputeClient<R>, _bytes: usize) -> bool {
         !FAILED.load(Ordering::Relaxed)
-            && (client as &dyn Any).downcast_ref::<ComputeClient<CudaRuntime>>().is_some()
+            && (client as &dyn Any)
+                .downcast_ref::<ComputeClient<CudaRuntime>>()
+                .is_some()
     }
 
     /// The device's primary context, retained: the driver builds it on the
@@ -137,7 +139,9 @@ pub(crate) mod cuda_direct {
             return None;
         }
         if let Err(e) = bind_context() {
-            eprintln!("xgboost_rs: direct CUDA upload unavailable (no context: {e}); using the runtime's");
+            eprintln!(
+                "xgboost-cubecl: direct CUDA upload unavailable (no context: {e}); using the runtime's"
+            );
             FAILED.store(true, Ordering::Relaxed);
             return None;
         }
@@ -156,7 +160,9 @@ pub(crate) mod cuda_direct {
         match result {
             Ok(()) => Some(handle),
             Err(e) => {
-                eprintln!("xgboost_rs: direct CUDA upload unavailable ({e}); using the runtime's");
+                eprintln!(
+                    "xgboost-cubecl: direct CUDA upload unavailable ({e}); using the runtime's"
+                );
                 FAILED.store(true, Ordering::Relaxed);
                 None
             }
@@ -207,7 +213,8 @@ impl TableBuilder {
         let start = self.bytes.len().div_ceil(ALIGN) * ALIGN;
         self.bytes.resize(start, 0);
         if data.is_empty() {
-            self.bytes.extend(core::iter::repeat_n(0u8, size_of::<T>().max(1)));
+            self.bytes
+                .extend(core::iter::repeat_n(0u8, size_of::<T>().max(1)));
         } else {
             self.bytes.extend_from_slice(bytemuck::cast_slice(data));
         }
@@ -220,7 +227,11 @@ impl TableBuilder {
         let ranges = self.ranges;
         let total = self.bytes.len();
         let handle = upload_vec(client, self.bytes);
-        Tables { handle, ranges, total }
+        Tables {
+            handle,
+            ranges,
+            total,
+        }
     }
 }
 

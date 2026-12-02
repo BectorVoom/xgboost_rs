@@ -30,7 +30,13 @@ impl Objective for CoxRegression {
         1
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         out.clear();
         out.resize(preds.len(), GradientPair::default());
         if preds.is_empty() {
@@ -65,7 +71,10 @@ impl Objective for CoxRegression {
 
             let grad = exp_p * r_k - f64::from(y > 0.0);
             let hess = exp_p * r_k - exp_p * exp_p * s_k;
-            out[ind] = GradientPair { grad: (grad * w) as f32, hess: (hess * w) as f32 };
+            out[ind] = GradientPair {
+                grad: (grad * w) as f32,
+                hess: (hess * w) as f32,
+            };
 
             last_abs_y = abs_y;
             last_exp_p = exp_p;
@@ -129,7 +138,11 @@ impl AftDistribution {
             Self::Normal => (-z * z / 2.0).exp() / (2.0 * std::f64::consts::PI).sqrt(),
             Self::Logistic => {
                 let w = z.exp();
-                if w.is_infinite() || (w * w).is_infinite() { 0.0 } else { w / ((1.0 + w) * (1.0 + w)) }
+                if w.is_infinite() || (w * w).is_infinite() {
+                    0.0
+                } else {
+                    w / ((1.0 + w) * (1.0 + w))
+                }
             }
             Self::Extreme => {
                 let w = z.exp();
@@ -154,11 +167,19 @@ impl AftDistribution {
             Self::Normal => -z * self.pdf(z),
             Self::Logistic => {
                 let w = z.exp();
-                if w.is_infinite() { 0.0 } else { self.pdf(z) * (1.0 - w) / (1.0 + w) }
+                if w.is_infinite() {
+                    0.0
+                } else {
+                    self.pdf(z) * (1.0 - w) / (1.0 + w)
+                }
             }
             Self::Extreme => {
                 let w = z.exp();
-                if w.is_infinite() { 0.0 } else { (1.0 - w) * self.pdf(z) }
+                if w.is_infinite() {
+                    0.0
+                } else {
+                    (1.0 - w) * self.pdf(z)
+                }
             }
         }
     }
@@ -191,31 +212,67 @@ impl AftDistribution {
         use Censoring::*;
         match (self, censor) {
             (Self::Normal, Uncensored) | (Self::Normal, IntervalCensored) => {
-                if sign { MIN_GRADIENT } else { MAX_GRADIENT }
+                if sign {
+                    MIN_GRADIENT
+                } else {
+                    MAX_GRADIENT
+                }
             }
             (Self::Normal, RightCensored) => {
-                if sign { MIN_GRADIENT } else { 0.0 }
+                if sign {
+                    MIN_GRADIENT
+                } else {
+                    0.0
+                }
             }
             (Self::Normal, LeftCensored) => {
-                if sign { 0.0 } else { MAX_GRADIENT }
+                if sign {
+                    0.0
+                } else {
+                    MAX_GRADIENT
+                }
             }
             (Self::Logistic, Uncensored) | (Self::Logistic, IntervalCensored) => {
-                if sign { -1.0 / sigma } else { 1.0 / sigma }
+                if sign {
+                    -1.0 / sigma
+                } else {
+                    1.0 / sigma
+                }
             }
             (Self::Logistic, RightCensored) => {
-                if sign { -1.0 / sigma } else { 0.0 }
+                if sign {
+                    -1.0 / sigma
+                } else {
+                    0.0
+                }
             }
             (Self::Logistic, LeftCensored) => {
-                if sign { 0.0 } else { 1.0 / sigma }
+                if sign {
+                    0.0
+                } else {
+                    1.0 / sigma
+                }
             }
             (Self::Extreme, Uncensored) | (Self::Extreme, IntervalCensored) => {
-                if sign { MIN_GRADIENT } else { 1.0 / sigma }
+                if sign {
+                    MIN_GRADIENT
+                } else {
+                    1.0 / sigma
+                }
             }
             (Self::Extreme, RightCensored) => {
-                if sign { MIN_GRADIENT } else { 0.0 }
+                if sign {
+                    MIN_GRADIENT
+                } else {
+                    0.0
+                }
             }
             (Self::Extreme, LeftCensored) => {
-                if sign { 0.0 } else { 1.0 / sigma }
+                if sign {
+                    0.0
+                } else {
+                    1.0 / sigma
+                }
             }
         }
     }
@@ -226,18 +283,34 @@ impl AftDistribution {
         match (self, censor) {
             (Self::Normal, Uncensored) | (Self::Normal, IntervalCensored) => 1.0 / (sigma * sigma),
             (Self::Normal, RightCensored) => {
-                if sign { 1.0 / (sigma * sigma) } else { MIN_HESSIAN }
+                if sign {
+                    1.0 / (sigma * sigma)
+                } else {
+                    MIN_HESSIAN
+                }
             }
             (Self::Normal, LeftCensored) => {
-                if sign { MIN_HESSIAN } else { 1.0 / (sigma * sigma) }
+                if sign {
+                    MIN_HESSIAN
+                } else {
+                    1.0 / (sigma * sigma)
+                }
             }
             (Self::Logistic, _) => MIN_HESSIAN,
             (Self::Extreme, Uncensored) | (Self::Extreme, RightCensored) => {
-                if sign { MAX_HESSIAN } else { MIN_HESSIAN }
+                if sign {
+                    MAX_HESSIAN
+                } else {
+                    MIN_HESSIAN
+                }
             }
             (Self::Extreme, LeftCensored) => MIN_HESSIAN,
             (Self::Extreme, IntervalCensored) => {
-                if sign { MAX_HESSIAN } else { MIN_HESSIAN }
+                if sign {
+                    MAX_HESSIAN
+                } else {
+                    MIN_HESSIAN
+                }
             }
         }
     }
@@ -250,7 +323,13 @@ impl AftDistribution {
 pub(crate) fn erf(x: f64) -> f64 {
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
     let x = x.abs();
-    const A: [f64; 5] = [0.254829592, -0.284496736, 1.421413741, -1.453152027, 1.061405429];
+    const A: [f64; 5] = [
+        0.254829592,
+        -0.284496736,
+        1.421413741,
+        -1.453152027,
+        1.061405429,
+    ];
     const P: f64 = 0.3275911;
     let t = 1.0 / (1.0 + P * x);
     let poly = A.iter().rev().fold(0.0, |acc, a| (acc + a) * t);
@@ -264,7 +343,13 @@ struct AftTerms {
     hess: f64,
 }
 
-fn aft_terms(dist: AftDistribution, y_lower: f64, y_upper: f64, y_pred: f64, sigma: f64) -> AftTerms {
+fn aft_terms(
+    dist: AftDistribution,
+    y_lower: f64,
+    y_upper: f64,
+    y_pred: f64,
+    sigma: f64,
+) -> AftTerms {
     let (grad_num, grad_den, hess_num, hess_den, censor, z_sign);
 
     if y_lower == y_upper {
@@ -349,8 +434,16 @@ pub(crate) fn aft_loss(
         let pdf = dist.pdf(z);
         -(pdf / (sigma * y_lower)).max(AFT_EPS).ln()
     } else {
-        let cdf_u = if y_upper.is_infinite() { 1.0 } else { dist.cdf((y_upper.ln() - y_pred) / sigma) };
-        let cdf_l = if y_lower <= 0.0 { 0.0 } else { dist.cdf((y_lower.ln() - y_pred) / sigma) };
+        let cdf_u = if y_upper.is_infinite() {
+            1.0
+        } else {
+            dist.cdf((y_upper.ln() - y_pred) / sigma)
+        };
+        let cdf_l = if y_lower <= 0.0 {
+            0.0
+        } else {
+            dist.cdf((y_lower.ln() - y_pred) / sigma)
+        };
         -(cdf_u - cdf_l).max(AFT_EPS).ln()
     }
 }
@@ -370,7 +463,6 @@ impl AftSurvival {
     pub fn new(dist: AftDistribution, sigma: f32) -> Self {
         Self { dist, sigma }
     }
-
 }
 
 impl Objective for AftSurvival {
@@ -382,7 +474,13 @@ impl Objective for AftSurvival {
         1
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         out.clear();
         out.reserve(preds.len());
         let sigma = self.sigma as f64;
@@ -446,9 +544,9 @@ impl Objective for AftSurvival {
         spec: &crate::parameters::EvalMetric,
     ) -> Result<Box<dyn crate::metric::Metric>> {
         match spec {
-            crate::parameters::EvalMetric::AftNegLogLik => {
-                Ok(Box::new(crate::metric::survival::AftNegLogLik::new(self.dist, self.sigma)))
-            }
+            crate::parameters::EvalMetric::AftNegLogLik => Ok(Box::new(
+                crate::metric::survival::AftNegLogLik::new(self.dist, self.sigma),
+            )),
             other => crate::metric::create_from(other),
         }
     }
@@ -502,7 +600,11 @@ mod tests {
 
     #[test]
     fn every_aft_distribution_has_a_normalised_cdf() {
-        for dist in [AftDistribution::Normal, AftDistribution::Logistic, AftDistribution::Extreme] {
+        for dist in [
+            AftDistribution::Normal,
+            AftDistribution::Logistic,
+            AftDistribution::Extreme,
+        ] {
             assert!(dist.cdf(-20.0) < 1e-6, "{dist}");
             assert!(dist.cdf(20.0) > 1.0 - 1e-6, "{dist}");
             assert!(dist.pdf(0.0) > 0.0, "{dist}");
@@ -513,7 +615,11 @@ mod tests {
 
     #[test]
     fn aft_pushes_an_underestimate_up_for_every_distribution() {
-        for dist in [AftDistribution::Normal, AftDistribution::Logistic, AftDistribution::Extreme] {
+        for dist in [
+            AftDistribution::Normal,
+            AftDistribution::Logistic,
+            AftDistribution::Extreme,
+        ] {
             let mut obj = AftSurvival::new(dist, 1.0);
             let mut out = Vec::new();
             // True time 100, predicted margin 0 (time 1): far too low.
@@ -532,13 +638,23 @@ mod tests {
         obj.get_gradient(&[0.0], &info, 0, &mut out);
         assert!(out[0].grad < 0.0, "{:?}", out[0]);
         obj.get_gradient(&[20.0], &info, 0, &mut out);
-        assert!(out[0].grad.abs() < 1e-3, "a large enough prediction is free: {:?}", out[0]);
+        assert!(
+            out[0].grad.abs() < 1e-3,
+            "a large enough prediction is free: {:?}",
+            out[0]
+        );
     }
 
     #[test]
     fn aft_needs_its_censoring_interval() {
         let obj = AftSurvival::new(AftDistribution::Normal, 1.0);
-        let bare = MetaInfo { num_row: 1, num_col: 1, labels: vec![1.0], num_target: 1, ..Default::default() };
+        let bare = MetaInfo {
+            num_row: 1,
+            num_col: 1,
+            labels: vec![1.0],
+            num_target: 1,
+            ..Default::default()
+        };
         assert!(obj.validate_data(&bare).is_err());
         assert!(obj.validate_data(&survival_info(&[1.0], &[2.0])).is_ok());
     }
@@ -571,7 +687,11 @@ mod tests {
         // An event pulls its own risk down (negative gradient); a censored row
         // only ever contributes to others' risk sets.
         assert!(out[0].grad < 0.0, "{:?}", out[0]);
-        assert!(out[1].grad > 0.0, "a censored row has no event term: {:?}", out[1]);
+        assert!(
+            out[1].grad > 0.0,
+            "a censored row has no event term: {:?}",
+            out[1]
+        );
         assert!(out.iter().all(|p| p.grad.is_finite() && p.hess.is_finite()));
     }
 }

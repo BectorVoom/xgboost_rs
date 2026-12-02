@@ -56,7 +56,7 @@ str_enum! {
     /// construction.
     ///
     /// ```
-    /// use xgboost_rs::parameters::PredictionType;
+    /// use xgboost_cubecl::parameters::PredictionType;
     ///
     /// assert_eq!(PredictionType::Leaf.as_code(), 6);
     /// assert_eq!(PredictionType::from_code(3).unwrap(), PredictionType::ApproxContribution);
@@ -101,9 +101,17 @@ impl PredictionType {
 
     /// Parse a C API `type` integer back into a typed value.
     pub fn from_code(code: u8) -> Result<Self> {
-        Self::ALL.iter().copied().find(|kind| kind.as_code() == code).ok_or_else(|| {
-            Error::parse(Self::parameter_name(), code.to_string(), "expected an integer in [0, 6]")
-        })
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.as_code() == code)
+            .ok_or_else(|| {
+                Error::parse(
+                    Self::parameter_name(),
+                    code.to_string(),
+                    "expected an integer in [0, 6]",
+                )
+            })
     }
 
     /// `output_margin` as `Learner::Predict` takes it.
@@ -184,7 +192,7 @@ impl PredictionType {
 /// predicts with the best iteration found by early stopping.
 ///
 /// ```
-/// use xgboost_rs::parameters::IterationRange;
+/// use xgboost_cubecl::parameters::IterationRange;
 ///
 /// // The whole model, whatever its size.
 /// assert_eq!(IterationRange::all().resolve(120).unwrap(), (0, 120));
@@ -241,7 +249,11 @@ impl IterationRange {
     /// rejected rather than indexing `iteration_indptr` out of bounds.
     pub fn resolve(self, boosted_rounds: u32) -> Result<(u32, u32)> {
         self.validate()?;
-        let end = if self.end == 0 { boosted_rounds } else { self.end };
+        let end = if self.end == 0 {
+            boosted_rounds
+        } else {
+            self.end
+        };
         if end > boosted_rounds {
             return Err(Error::invalid(
                 ITERATION_RANGE,
@@ -271,7 +283,7 @@ impl fmt::Display for IterationRange {
 /// rounds, and how to shape the result.
 ///
 /// ```
-/// use xgboost_rs::parameters::{
+/// use xgboost_cubecl::parameters::{
 ///     BoosterParameters, Device, GeneralParameters, IterationRange, PredictParameters,
 ///     PredictionType,
 /// };
@@ -298,7 +310,7 @@ impl fmt::Display for IterationRange {
 ///         .validate_with(&gpu)
 ///         .is_err()
 /// );
-/// # Ok::<(), xgboost_rs::Error>(())
+/// # Ok::<(), xgboost_cubecl::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -492,7 +504,7 @@ impl PredictParametersBuilder {
 /// kinds need [`PredictParameters`] and a DMatrix.
 ///
 /// ```
-/// use xgboost_rs::parameters::{InplacePredictParameters, PredictionType};
+/// use xgboost_cubecl::parameters::{InplacePredictParameters, PredictionType};
 ///
 /// let params = InplacePredictParameters::builder()
 ///     .predict_type(PredictionType::Margin)
@@ -511,7 +523,7 @@ impl PredictParametersBuilder {
 ///         .build()
 ///         .is_err()
 /// );
-/// # Ok::<(), xgboost_rs::Error>(())
+/// # Ok::<(), xgboost_cubecl::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -591,8 +603,14 @@ impl InplacePredictParameters {
             ("type", self.predict.predict_type.as_code().to_string()),
             // Always false: `validate` rejects the alternative.
             (TRAINING, json_bool(false)),
-            ("iteration_begin", self.predict.iteration_range.begin.to_string()),
-            ("iteration_end", self.predict.iteration_range.end.to_string()),
+            (
+                "iteration_begin",
+                self.predict.iteration_range.begin.to_string(),
+            ),
+            (
+                "iteration_end",
+                self.predict.iteration_range.end.to_string(),
+            ),
             (MISSING, json_f32(self.missing.unwrap_or(f32::NAN))),
             ("strict_shape", json_bool(self.predict.strict_shape)),
             // Reserved for a future in-place prediction cache. The C API does
@@ -726,17 +744,29 @@ mod tests {
         assert!(!PredictionType::Value.output_margin());
         assert!(PredictionType::ApproxContribution.approx_contribs());
         assert!(!PredictionType::Contribution.approx_contribs());
-        assert_eq!(PredictionType::ApproxInteraction.exact(), PredictionType::Interaction);
+        assert_eq!(
+            PredictionType::ApproxInteraction.exact(),
+            PredictionType::Interaction
+        );
         assert_eq!(PredictionType::Leaf.exact(), PredictionType::Leaf);
     }
 
     #[test]
     fn iteration_range_resolves_the_way_layer_to_tree_does() {
         assert_eq!(IterationRange::all().resolve(10).unwrap(), (0, 10));
-        assert_eq!(IterationRange::new(3, 0).unwrap().resolve(10).unwrap(), (3, 10));
-        assert_eq!(IterationRange::new(3, 7).unwrap().resolve(10).unwrap(), (3, 7));
+        assert_eq!(
+            IterationRange::new(3, 0).unwrap().resolve(10).unwrap(),
+            (3, 10)
+        );
+        assert_eq!(
+            IterationRange::new(3, 7).unwrap().resolve(10).unwrap(),
+            (3, 7)
+        );
         // An empty range is legal; XGBoost only requires begin <= end.
-        assert_eq!(IterationRange::new(4, 4).unwrap().resolve(10).unwrap(), (4, 4));
+        assert_eq!(
+            IterationRange::new(4, 4).unwrap().resolve(10).unwrap(),
+            (4, 4)
+        );
 
         assert!(IterationRange::new(7, 3).is_err());
         assert!(IterationRange::new(0, 11).unwrap().resolve(10).is_err());
@@ -749,12 +779,23 @@ mod tests {
     fn approximated_shap_is_cpu_only() {
         let cpu = BoosterParameters::default();
         let gpu = BoosterParameters::builder()
-            .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+            .general(
+                GeneralParameters::builder()
+                    .device(Device::cuda(0))
+                    .build()
+                    .unwrap(),
+            )
             .build()
             .unwrap();
 
-        for kind in [PredictionType::ApproxContribution, PredictionType::ApproxInteraction] {
-            let params = PredictParameters::builder().predict_type(kind).build().unwrap();
+        for kind in [
+            PredictionType::ApproxContribution,
+            PredictionType::ApproxInteraction,
+        ] {
+            let params = PredictParameters::builder()
+                .predict_type(kind)
+                .build()
+                .unwrap();
             params.validate_with(&cpu).unwrap();
             let err = params.validate_with(&gpu).unwrap_err().to_string();
             assert!(err.contains("cuda:0"), "{err}");
@@ -763,7 +804,10 @@ mod tests {
 
         // The exact kinds run on both.
         for kind in [PredictionType::Contribution, PredictionType::Interaction] {
-            let params = PredictParameters::builder().predict_type(kind).build().unwrap();
+            let params = PredictParameters::builder()
+                .predict_type(kind)
+                .build()
+                .unwrap();
             params.validate_with(&cpu).unwrap();
             params.validate_with(&gpu).unwrap();
         }
@@ -822,19 +866,26 @@ mod tests {
     #[test]
     fn inplace_prediction_restricts_the_kind_and_the_training_flag() {
         for kind in PredictionType::ALL.iter().copied() {
-            let built =
-                InplacePredictParameters::builder().predict_type(kind).build();
+            let built = InplacePredictParameters::builder()
+                .predict_type(kind)
+                .build();
             assert_eq!(built.is_ok(), kind.supports_inplace(), "{kind}");
         }
 
         let training = InplacePredictParameters {
-            predict: PredictParameters { training: true, ..PredictParameters::default() },
+            predict: PredictParameters {
+                training: true,
+                ..PredictParameters::default()
+            },
             missing: None,
         };
         let err = training.validate().unwrap_err().to_string();
         assert!(err.contains(TRAINING), "{err}");
 
-        let nan = InplacePredictParameters { missing: Some(f32::NAN), ..Default::default() };
+        let nan = InplacePredictParameters {
+            missing: Some(f32::NAN),
+            ..Default::default()
+        };
         let err = nan.validate().unwrap_err().to_string();
         assert!(err.contains(MISSING), "{err}");
     }
@@ -871,14 +922,24 @@ mod tests {
             .training(true)
             .build()
             .unwrap();
-        assert!(ignored_training.warnings().iter().any(|w| w.contains("training")));
+        assert!(
+            ignored_training
+                .warnings()
+                .iter()
+                .any(|w| w.contains("training"))
+        );
 
         let strict_leaf = PredictParameters::builder()
             .predict_type(PredictionType::Leaf)
             .strict_shape(true)
             .build()
             .unwrap();
-        assert!(strict_leaf.warnings().iter().any(|w| w.contains("vector leaves")));
+        assert!(
+            strict_leaf
+                .warnings()
+                .iter()
+                .any(|w| w.contains("vector leaves"))
+        );
 
         assert!(PredictParameters::default().warnings().is_empty());
     }

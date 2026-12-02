@@ -7,12 +7,12 @@
 //! worse than one that is rejected, so nothing here checks only that a fit
 //! succeeds.
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     AftDistribution, BoosterParameters, BoosterType, EvalMetric, GeneralParameters,
     LambdaRankPairMethod, LambdaRankParameters, LearningTaskParameters, Objective,
     TrainingParameters, TreeBoosterParameters, VerboseEval, Verbosity,
 };
-use xgboost_rs::{Booster, DMatrix, api};
+use xgboost_cubecl::{Booster, DMatrix, api};
 
 /// A deterministic pseudo-random stream, so every fixture is reproducible.
 struct Rng(u64);
@@ -37,8 +37,14 @@ fn params(objective: Objective, rounds: u32) -> TrainingParameters {
                 max_depth: 4,
                 ..Default::default()
             }),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
-            learning: LearningTaskParameters { objective, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
+            learning: LearningTaskParameters {
+                objective,
+                ..Default::default()
+            },
         },
         num_boost_round: rounds,
         verbose_eval: VerboseEval::Silent,
@@ -95,14 +101,21 @@ fn every_regression_objective_learns_its_own_link() {
         Objective::RegPseudoHuberError { huber_slope: 1.0 },
         Objective::RegAbsoluteError,
         Objective::RegGamma,
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
-        Objective::CountPoisson { max_delta_step: 0.7 },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
     ] {
         let name = objective.name();
         let booster = train(&params(objective, 25), &d);
         let preds = booster.predict(&d);
         assert_eq!(preds.len(), d.num_row(), "{name}");
-        assert!(preds.iter().all(|p| p.is_finite()), "{name} produced a non-finite prediction");
+        assert!(
+            preds.iter().all(|p| p.is_finite()),
+            "{name} produced a non-finite prediction"
+        );
         assert!(
             mse(&preds, &y) < baseline,
             "{name} did not beat the intercept: {} vs {baseline}",
@@ -120,12 +133,19 @@ fn the_log_link_objectives_predict_positive_values() {
 
     for objective in [
         Objective::RegGamma,
-        Objective::CountPoisson { max_delta_step: 0.7 },
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
     ] {
         let name = objective.name();
         let booster = train(&params(objective, 5), &d);
-        assert!(booster.predict(&d).iter().all(|p| *p > 0.0), "{name} predicted a non-positive");
+        assert!(
+            booster.predict(&d).iter().all(|p| *p > 0.0),
+            "{name} predicted a non-positive"
+        );
         // The margin is the log of it, so the two must differ.
         let margin = booster.predict_margin(&d);
         let value = booster.predict(&d);
@@ -144,15 +164,24 @@ fn the_logistic_objectives_differ_in_what_they_report() {
     for objective in [Objective::RegLogistic, Objective::BinaryLogistic] {
         let name = objective.name();
         let preds = train(&params(objective, 10), &d).predict(&d);
-        assert!(preds.iter().all(|p| (0.0..=1.0).contains(p)), "{name} left the unit interval");
+        assert!(
+            preds.iter().all(|p| (0.0..=1.0).contains(p)),
+            "{name} left the unit interval"
+        );
     }
 
     let raw = train(&params(Objective::BinaryLogitRaw, 10), &d).predict(&d);
-    assert!(raw.iter().any(|p| !(0.0..=1.0).contains(p)), "logitraw should report a margin");
+    assert!(
+        raw.iter().any(|p| !(0.0..=1.0).contains(p)),
+        "logitraw should report a margin"
+    );
 
     // Hinge reports a hard class.
     let hinge = train(&params(Objective::BinaryHinge, 10), &d).predict(&d);
-    assert!(hinge.iter().all(|p| *p == 0.0 || *p == 1.0), "hinge must predict 0 or 1");
+    assert!(
+        hinge.iter().all(|p| *p == 0.0 || *p == 1.0),
+        "hinge must predict 0 or 1"
+    );
 }
 
 /// A label the objective's link cannot represent is rejected before the fit,
@@ -160,12 +189,16 @@ fn the_logistic_objectives_differ_in_what_they_report() {
 #[test]
 fn out_of_range_labels_are_rejected_per_objective() {
     let (_, mut d) = features(50, 2);
-    d.set_labels(&vec![-1.0f32; 50]).unwrap();
+    d.set_labels(&[-1.0f32; 50]).unwrap();
 
     for objective in [
         Objective::RegGamma,
-        Objective::CountPoisson { max_delta_step: 0.7 },
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
         Objective::BinaryLogistic,
         Objective::RegSquaredLogError,
     ] {
@@ -200,25 +233,45 @@ fn multiclass_grows_one_tree_per_class_and_predicts_every_class() {
     d.set_labels(&y).unwrap();
 
     let rounds = 5;
-    let prob = train(&params(Objective::MultiSoftprob { num_class: 3 }, rounds), &d);
+    let prob = train(
+        &params(Objective::MultiSoftprob { num_class: 3 }, rounds),
+        &d,
+    );
     assert_eq!(prob.num_output_group(), 3);
-    assert_eq!(prob.num_trees(), rounds as usize * 3, "one tree per class per round");
-    assert_eq!(prob.boosted_rounds(), rounds as usize, "a round still counts once");
+    assert_eq!(
+        prob.num_trees(),
+        rounds as usize * 3,
+        "one tree per class per round"
+    );
+    assert_eq!(
+        prob.boosted_rounds(),
+        rounds as usize,
+        "a round still counts once"
+    );
 
     let preds = prob.predict(&d);
     assert_eq!(preds.len(), 600 * 3);
     for row in preds.chunks(3) {
         let sum: f32 = row.iter().sum();
-        assert!((sum - 1.0).abs() < 1e-4, "probabilities must sum to 1, got {row:?}");
+        assert!(
+            (sum - 1.0).abs() < 1e-4,
+            "probabilities must sum to 1, got {row:?}"
+        );
     }
 
-    let class = train(&params(Objective::MultiSoftmax { num_class: 3 }, rounds), &d);
+    let class = train(
+        &params(Objective::MultiSoftmax { num_class: 3 }, rounds),
+        &d,
+    );
     let labels = class.predict(&d);
     assert_eq!(labels.len(), 600, "softmax reports one class per row");
     assert!(labels.iter().all(|c| (0.0..3.0).contains(c)));
     // The fit actually learned the split, not just the majority class.
     let correct = labels.iter().zip(&y).filter(|(p, t)| *p == *t).count();
-    assert!(correct > 500, "only {correct}/600 rows classified correctly");
+    assert!(
+        correct > 500,
+        "only {correct}/600 rows classified correctly"
+    );
 }
 
 /// A multiclass model survives a save/load round trip with its groups intact.
@@ -231,12 +284,18 @@ fn a_multiclass_model_round_trips_through_json() {
     let booster = train(&params(Objective::MultiSoftprob { num_class: 2 }, 4), &d);
     let json: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
     assert_eq!(json["learner"]["learner_model_param"]["num_class"], "2");
-    let tree_info = json["learner"]["gradient_booster"]["model"]["tree_info"].as_array().unwrap();
+    let tree_info = json["learner"]["gradient_booster"]["model"]["tree_info"]
+        .as_array()
+        .unwrap();
     assert_eq!(tree_info.len(), 8);
     // A round boosts every group, so the groups interleave round by round.
-    assert_eq!(tree_info.iter().map(|v| v.as_u64().unwrap()).collect::<Vec<_>>(), [
-        0, 1, 0, 1, 0, 1, 0, 1
-    ]);
+    assert_eq!(
+        tree_info
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 0, 1, 0, 1, 0, 1]
+    );
 
     let reloaded = Booster::load_model(&booster.save_model()).unwrap();
     assert_eq!(reloaded.num_output_group(), 2);
@@ -268,7 +327,10 @@ fn multi_target_regression_learns_each_target_separately() {
     let want_first: Vec<f32> = y.iter().step_by(2).copied().collect();
     let want_second: Vec<f32> = y.iter().skip(1).step_by(2).copied().collect();
     assert!(mse(&first, &want_first) < 0.01, "target 0 was not learned");
-    assert!(mse(&second, &want_second) < 0.01, "target 1 was not learned");
+    assert!(
+        mse(&second, &want_second) < 0.01,
+        "target 1 was not learned"
+    );
 }
 
 /// The quantile loss fits one output per `quantile_alpha`, and the outputs come
@@ -282,13 +344,24 @@ fn quantile_regression_fits_every_requested_quantile() {
     d.set_labels(&y).unwrap();
 
     let alphas = vec![0.1, 0.5, 0.9];
-    let booster = train(&params(Objective::RegQuantileError { quantile_alpha: alphas }, 30), &d);
+    let booster = train(
+        &params(
+            Objective::RegQuantileError {
+                quantile_alpha: alphas,
+            },
+            30,
+        ),
+        &d,
+    );
     assert_eq!(booster.num_output_group(), 3);
 
     let preds = booster.predict(&d);
     assert_eq!(preds.len(), 800 * 3);
     for row in preds.chunks(3) {
-        assert!(row[0] <= row[1] && row[1] <= row[2], "quantiles crossed: {row:?}");
+        assert!(
+            row[0] <= row[1] && row[1] <= row[2],
+            "quantiles crossed: {row:?}"
+        );
     }
 
     // The 10% quantile really does sit below 10% of the labels far more often
@@ -296,8 +369,14 @@ fn quantile_regression_fits_every_requested_quantile() {
     let below_low = (0..800).filter(|&i| y[i] < preds[i * 3]).count();
     let below_high = (0..800).filter(|&i| y[i] < preds[i * 3 + 2]).count();
     assert!(below_low < below_high, "{below_low} vs {below_high}");
-    assert!(below_low < 300, "the 10% quantile is too high: {below_low}/800 labels below it");
-    assert!(below_high > 500, "the 90% quantile is too low: {below_high}/800 labels below it");
+    assert!(
+        below_low < 300,
+        "the 10% quantile is too high: {below_low}/800 labels below it"
+    );
+    assert!(
+        below_high > 500,
+        "the 90% quantile is too low: {below_high}/800 labels below it"
+    );
 }
 
 /// The expectile loss also produces one non-crossing output per alpha.
@@ -308,12 +387,22 @@ fn expectile_regression_fits_ascending_expectiles() {
     let y: Vec<f32> = (0..500).map(|r| x[r * 2] + rng.next()).collect();
     d.set_labels(&y).unwrap();
 
-    let booster =
-        train(&params(Objective::RegExpectileError { expectile_alpha: vec![0.2, 0.5, 0.8] }, 20), &d);
+    let booster = train(
+        &params(
+            Objective::RegExpectileError {
+                expectile_alpha: vec![0.2, 0.5, 0.8],
+            },
+            20,
+        ),
+        &d,
+    );
     assert_eq!(booster.num_output_group(), 3);
     let preds = booster.predict(&d);
     for row in preds.chunks(3) {
-        assert!(row[0] <= row[1] && row[1] <= row[2], "expectiles crossed: {row:?}");
+        assert!(
+            row[0] <= row[1] && row[1] <= row[2],
+            "expectiles crossed: {row:?}"
+        );
     }
 }
 
@@ -326,19 +415,30 @@ fn aft_learns_from_censored_intervals() {
     // Survival time rises with feature 0; half the rows are right-censored.
     let time: Vec<f32> = (0..500).map(|r| 1.0 + 20.0 * x[r * 2]).collect();
     let lower = time.clone();
-    let upper: Vec<f32> =
-        time.iter().enumerate().map(|(i, t)| if i % 2 == 0 { *t } else { f32::INFINITY }).collect();
+    let upper: Vec<f32> = time
+        .iter()
+        .enumerate()
+        .map(|(i, t)| if i % 2 == 0 { *t } else { f32::INFINITY })
+        .collect();
     d.set_labels(&time).unwrap();
     d.set_label_bounds(&lower, &upper).unwrap();
 
-    for dist in [AftDistribution::Normal, AftDistribution::Logistic, AftDistribution::Extreme] {
+    for dist in [
+        AftDistribution::Normal,
+        AftDistribution::Logistic,
+        AftDistribution::Extreme,
+    ] {
         let objective = Objective::SurvivalAft {
             aft_loss_distribution: dist,
             aft_loss_distribution_scale: 1.0,
         };
         let booster = train(&params(objective, 25), &d);
         let preds = booster.predict(&d);
-        assert!(preds.iter().all(|p| p.is_finite() && *p > 0.0), "{dist} predicted {:?}", preds[0]);
+        assert!(
+            preds.iter().all(|p| p.is_finite() && *p > 0.0),
+            "{dist} predicted {:?}",
+            preds[0]
+        );
 
         // Predicted survival time must rise with the feature it depends on.
         let low: f32 = (0..500).filter(|r| x[r * 2] < 0.2).map(|r| preds[r]).sum();
@@ -353,7 +453,7 @@ fn aft_learns_from_censored_intervals() {
 #[test]
 fn aft_without_bounds_is_rejected() {
     let (_, mut d) = features(50, 2);
-    d.set_labels(&vec![1.0f32; 50]).unwrap();
+    d.set_labels(&[1.0f32; 50]).unwrap();
     let objective = Objective::SurvivalAft {
         aft_loss_distribution: AftDistribution::Normal,
         aft_loss_distribution_scale: 1.0,
@@ -383,11 +483,20 @@ fn cox_ranks_early_failures_above_late_ones() {
     let preds = booster.predict(&d);
     assert!(preds.iter().all(|p| p.is_finite() && *p > 0.0));
 
-    let hazard_low: f32 =
-        (0..400).filter(|r| x[r * 2] < 0.2).map(|r| preds[r]).sum::<f32>().max(1e-9);
-    let hazard_high: f32 =
-        (0..400).filter(|r| x[r * 2] > 0.8).map(|r| preds[r]).sum::<f32>().max(1e-9);
-    assert!(hazard_high > hazard_low, "cox learned no risk ordering: {hazard_high} vs {hazard_low}");
+    let hazard_low: f32 = (0..400)
+        .filter(|r| x[r * 2] < 0.2)
+        .map(|r| preds[r])
+        .sum::<f32>()
+        .max(1e-9);
+    let hazard_high: f32 = (0..400)
+        .filter(|r| x[r * 2] > 0.8)
+        .map(|r| preds[r])
+        .sum::<f32>()
+        .max(1e-9);
+    assert!(
+        hazard_high > hazard_low,
+        "cox learned no risk ordering: {hazard_high} vs {hazard_low}"
+    );
 }
 
 // -------------------------------------------------------------- ranking ----
@@ -430,13 +539,19 @@ fn every_ranking_objective_learns_to_order_a_query() {
             let best = slice
                 .iter()
                 .enumerate()
-                .fold((0usize, f32::MIN), |acc, (i, &v)| if v > acc.1 { (i, v) } else { acc })
+                .fold(
+                    (0usize, f32::MIN),
+                    |acc, (i, &v)| if v > acc.1 { (i, v) } else { acc },
+                )
                 .0;
             if best == 0 {
                 correct += 1;
             }
         }
-        assert!(correct > queries * 3 / 4, "{name} ordered only {correct}/{queries} queries");
+        assert!(
+            correct > queries * 3 / 4,
+            "{name} ordered only {correct}/{queries} queries"
+        );
     }
 }
 
@@ -453,7 +568,10 @@ fn the_lambdarank_pair_method_changes_the_fit() {
     d.set_labels(&y).unwrap();
     d.set_group(&vec![docs; queries]).unwrap();
 
-    let topk = train(&params(Objective::RankNdcg(LambdaRankParameters::default()), 5), &d);
+    let topk = train(
+        &params(Objective::RankNdcg(LambdaRankParameters::default()), 5),
+        &d,
+    );
     let mean_param = LambdaRankParameters {
         pair_method: LambdaRankPairMethod::Mean,
         ..LambdaRankParameters::default()
@@ -461,8 +579,16 @@ fn the_lambdarank_pair_method_changes_the_fit() {
     let p = params(Objective::RankNdcg(mean_param), 5);
     let mean = train(&p, &d);
 
-    assert_ne!(topk.save_model(), mean.save_model(), "the pair method must reach the fit");
-    assert_eq!(mean.save_model(), train(&p, &d).save_model(), "sampling must be reproducible");
+    assert_ne!(
+        topk.save_model(),
+        mean.save_model(),
+        "the pair method must reach the fit"
+    );
+    assert_eq!(
+        mean.save_model(),
+        train(&p, &d).save_model(),
+        "sampling must be reproducible"
+    );
 }
 
 /// `lambdarank_unbiased` re-weights pairs by an estimated examination
@@ -494,9 +620,14 @@ fn unbiased_lambdamart_and_its_bias_norm_reach_the_fit() {
     };
 
     let biased = fit(LambdaRankParameters::default());
-    let unbiased =
-        fit(LambdaRankParameters { unbiased: true, ..LambdaRankParameters::default() });
-    assert_ne!(biased, unbiased, "`lambdarank_unbiased` must change the model");
+    let unbiased = fit(LambdaRankParameters {
+        unbiased: true,
+        ..LambdaRankParameters::default()
+    });
+    assert_ne!(
+        biased, unbiased,
+        "`lambdarank_unbiased` must change the model"
+    );
 
     // The propensity update raises its ratio to `1 / (1 + bias_norm)`, so two
     // different norms give two different re-weightings.
@@ -530,13 +661,19 @@ fn unbiased_lambdamart_and_its_bias_norm_reach_the_fit() {
         let best = slice
             .iter()
             .enumerate()
-            .fold((0usize, f32::MIN), |acc, (i, &v)| if v > acc.1 { (i, v) } else { acc })
+            .fold(
+                (0usize, f32::MIN),
+                |acc, (i, &v)| if v > acc.1 { (i, v) } else { acc },
+            )
             .0;
         if best == 0 {
             correct += 1;
         }
     }
-    assert!(correct > queries * 3 / 4, "an unbiased fit ordered only {correct}/{queries} queries");
+    assert!(
+        correct > queries * 3 / 4,
+        "an unbiased fit ordered only {correct}/{queries} queries"
+    );
 }
 
 /// `lambdarank_unbiased` is state that evolves across rounds, so the same
@@ -574,8 +711,10 @@ fn the_ranking_default_metric_carries_the_truncation_level() {
     d.set_labels(&y).unwrap();
     d.set_group(&vec![docs; queries]).unwrap();
 
-    let param =
-        LambdaRankParameters { num_pair_per_sample: Some(3), ..LambdaRankParameters::default() };
+    let param = LambdaRankParameters {
+        num_pair_per_sample: Some(3),
+        ..LambdaRankParameters::default()
+    };
     let p = params(Objective::RankNdcg(param), 2);
     let (_, history) = api::train(&p, &d, &[(&d, "train")]).unwrap();
     assert_eq!(history[0][0].0, "train-ndcg@3");
@@ -601,8 +740,14 @@ fn every_metric_reports_from_a_fit() {
         EvalMetric::Auc,
         EvalMetric::Aucpr,
         EvalMetric::Pre(Some(3)),
-        EvalMetric::Ndcg { top_n: Some(5), minus: true },
-        EvalMetric::Map { top_n: None, minus: false },
+        EvalMetric::Ndcg {
+            top_n: Some(5),
+            minus: true,
+        },
+        EvalMetric::Map {
+            top_n: None,
+            minus: false,
+        },
         EvalMetric::Ams(0.15),
         EvalMetric::Quantile,
     ];
@@ -612,10 +757,16 @@ fn every_metric_reports_from_a_fit() {
     p.booster.learning.eval_metric = metrics;
     let (_, history) = api::train(&p, &d, &[(&d, "train")]).unwrap();
 
-    let reported: Vec<String> =
-        history[0].iter().map(|(n, _)| n.trim_start_matches("train-").to_owned()).collect();
+    let reported: Vec<String> = history[0]
+        .iter()
+        .map(|(n, _)| n.trim_start_matches("train-").to_owned())
+        .collect();
     assert_eq!(reported, names);
-    assert!(history[0].iter().all(|(_, v)| v.is_finite()), "{:?}", history[0]);
+    assert!(
+        history[0].iter().all(|(_, v)| v.is_finite()),
+        "{:?}",
+        history[0]
+    );
 }
 
 /// The objective's default metric is used when none is configured, and it
@@ -623,20 +774,35 @@ fn every_metric_reports_from_a_fit() {
 #[test]
 fn the_default_metric_follows_the_objective() {
     let (_, mut d) = features(200, 2);
-    d.set_labels(&(0..200).map(|i| (i % 5) as f32 + 1.0).collect::<Vec<_>>()).unwrap();
+    d.set_labels(&(0..200).map(|i| (i % 5) as f32 + 1.0).collect::<Vec<_>>())
+        .unwrap();
 
     for (objective, expected) in [
         (Objective::RegSquaredError, "rmse"),
         (Objective::RegAbsoluteError, "mae"),
         (Objective::RegGamma, "gamma-deviance"),
-        (Objective::CountPoisson { max_delta_step: 0.7 }, "poisson-nloglik"),
-        (Objective::RegTweedie { tweedie_variance_power: 1.2 }, "tweedie-nloglik@1.2"),
+        (
+            Objective::CountPoisson {
+                max_delta_step: 0.7,
+            },
+            "poisson-nloglik",
+        ),
+        (
+            Objective::RegTweedie {
+                tweedie_variance_power: 1.2,
+            },
+            "tweedie-nloglik@1.2",
+        ),
         (Objective::RegPseudoHuberError { huber_slope: 1.0 }, "mphe"),
     ] {
         let name = objective.name();
         let p = params(objective, 2);
         let (_, history) = api::train(&p, &d, &[(&d, "eval")]).unwrap();
-        assert_eq!(history[0][0].0, format!("eval-{expected}"), "wrong default metric for {name}");
+        assert_eq!(
+            history[0][0].0,
+            format!("eval-{expected}"),
+            "wrong default metric for {name}"
+        );
     }
 }
 
@@ -655,7 +821,11 @@ fn classification_defaults_to_its_own_metrics() {
         let name = objective.name();
         let p = params(objective, 2);
         let (_, history) = api::train(&p, &d, &[(&d, "eval")]).unwrap();
-        assert_eq!(history[0][0].0, format!("eval-{expected}"), "wrong default metric for {name}");
+        assert_eq!(
+            history[0][0].0,
+            format!("eval-{expected}"),
+            "wrong default metric for {name}"
+        );
     }
 }
 
@@ -672,12 +842,21 @@ fn metrics_track_the_progress_of_a_fit() {
 
     let logloss_first = history[0][0].1;
     let logloss_last = history.last().unwrap()[0].1;
-    assert!(logloss_last < logloss_first, "logloss should fall: {logloss_first} -> {logloss_last}");
+    assert!(
+        logloss_last < logloss_first,
+        "logloss should fall: {logloss_first} -> {logloss_last}"
+    );
 
     let auc_first = history[0][1].1;
     let auc_last = history.last().unwrap()[1].1;
-    assert!(auc_last >= auc_first, "auc should rise: {auc_first} -> {auc_last}");
-    assert!(auc_last > 0.9, "a separable problem should score well: {auc_last}");
+    assert!(
+        auc_last >= auc_first,
+        "auc should rise: {auc_first} -> {auc_last}"
+    );
+    assert!(
+        auc_last > 0.9,
+        "a separable problem should score well: {auc_last}"
+    );
 }
 
 // -------------------------------------------------------- base_score ------
@@ -691,7 +870,9 @@ fn base_score_is_in_prediction_space_for_every_link() {
     for objective in [
         Objective::RegSquaredError,
         Objective::RegGamma,
-        Objective::CountPoisson { max_delta_step: 0.7 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
     ] {
         let name = objective.name();
         // A zero learning rate makes every leaf zero, so the prediction is the
@@ -705,7 +886,11 @@ fn base_score_is_in_prediction_space_for_every_link() {
         assert_eq!(booster.base_score(), 2.0, "{name}");
         // With no rounds the prediction is the intercept itself.
         let preds = booster.predict(&d);
-        assert!((preds[0] - 2.0).abs() < 1e-4, "{name} predicted {}", preds[0]);
+        assert!(
+            (preds[0] - 2.0).abs() < 1e-4,
+            "{name} predicted {}",
+            preds[0]
+        );
     }
 }
 
@@ -717,7 +902,11 @@ fn boost_from_average_can_be_turned_off() {
     d.set_labels(&vec![7.0f32; 200]).unwrap();
 
     let estimated = train(&params(Objective::RegSquaredError, 1), &d);
-    assert!((estimated.base_score() - 7.0).abs() < 1e-4, "{}", estimated.base_score());
+    assert!(
+        (estimated.base_score() - 7.0).abs() < 1e-4,
+        "{}",
+        estimated.base_score()
+    );
 
     let mut p = params(Objective::RegSquaredError, 1);
     p.booster.learning.boost_from_average = false;
@@ -729,7 +918,7 @@ fn boost_from_average_can_be_turned_off() {
 #[test]
 fn an_impossible_base_score_is_rejected() {
     let (_, mut d) = features(50, 2);
-    d.set_labels(&vec![1.0f32; 50]).unwrap();
+    d.set_labels(&[1.0f32; 50]).unwrap();
 
     let mut p = params(Objective::RegGamma, 1);
     p.booster.learning.base_score = Some(0.0);

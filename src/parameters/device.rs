@@ -32,7 +32,7 @@ pub enum SyclKind {
 /// The `device` parameter.
 ///
 /// ```
-/// use xgboost_rs::parameters::Device;
+/// use xgboost_cubecl::parameters::Device;
 ///
 /// assert_eq!("cuda:1".parse::<Device>().unwrap(), Device::cuda(1));
 /// // `gpu` is an alias that normalises to `cuda`, as in XGBoost itself.
@@ -71,7 +71,10 @@ impl Device {
 
     /// True for any accelerator device: CUDA, `sycl`, or `sycl:gpu`.
     pub fn is_gpu(self) -> bool {
-        matches!(self, Self::Cuda(_) | Self::Sycl(SyclKind::Default | SyclKind::Gpu, _))
+        matches!(
+            self,
+            Self::Cuda(_) | Self::Sycl(SyclKind::Default | SyclKind::Gpu, _)
+        )
     }
 
     /// True for `sycl*`.
@@ -217,7 +220,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_spellings() {
-        for input in ["", "CPU", "cuda:", "cuda:-1", "cuda:x", "gpu:-2", "sycl:tpu", "tpu"] {
+        for input in [
+            "", "CPU", "cuda:", "cuda:-1", "cuda:x", "gpu:-2", "sycl:tpu", "tpu",
+        ] {
             assert!(input.parse::<Device>().is_err(), "should reject {input:?}");
         }
     }

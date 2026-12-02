@@ -1,4 +1,4 @@
-# xgboost_rs
+# xgboost-cubecl
 
 Fast, pure Rust implementation of XGBoost with CPU and GPU acceleration.
 
@@ -10,7 +10,6 @@ Fast, pure Rust implementation of XGBoost with CPU and GPU acceleration.
   over CubeCL's `Runtime` and run on the CubeCL CPU runtime, on Vulkan, or on
   CUDA. The default build needs no GPU toolchain at all, so the device code is
   buildable and testable on any machine — and produces the same model.
-- **Python Bindings:** Ready for PyPI installation via `maturin`.
 
 ## Installation
 
@@ -20,7 +19,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-xgboost_rs = "0.1.0"
+xgboost-cubecl = "0.1.0"
 ```
 
 The default build (`gpu` + `cpu`) compiles the kernels against the CubeCL CPU
@@ -29,20 +28,20 @@ reach a GPU:
 
 ```toml
 # NVIDIA, via CUDA — needs the CUDA toolkit.
-xgboost_rs = { version = "0.1.0", features = ["cuda"] }
+xgboost-cubecl = { version = "0.1.0", features = ["cuda"] }
 
 # Anything with Vulkan, via wgpu + SPIR-V — needs the Vulkan SDK.
-xgboost_rs = { version = "0.1.0", features = ["vulkan"] }
+xgboost-cubecl = { version = "0.1.0", features = ["vulkan"] }
 
 # Apple GPUs, via wgpu + Metal Shading Language — needs nothing installed.
 # Runs the integer kernels only; see the note below.
-xgboost_rs = { version = "0.1.0", features = ["metal"] }
+xgboost-cubecl = { version = "0.1.0", features = ["metal"] }
 
 # No kernels at all: parameters, data and the CPU trainer only.
-xgboost_rs = { version = "0.1.0", default-features = false }
+xgboost-cubecl = { version = "0.1.0", default-features = false }
 ```
 
-`cuda` wins over `vulkan` over `metal` over `cpu`; `xgboost_rs::gpu::BACKEND`
+`cuda` wins over `vulkan` over `metal` over `cpu`; `xgboost_cubecl::gpu::BACKEND`
 names whichever the build resolved to.
 
 **Metal cannot run a fit.** Metal Shading Language has no `double`, and this
@@ -54,16 +53,10 @@ refuses a fit with `Error::NoF64Support`. It is useful as *coverage*: it is the
 only backend that needs no toolchain and still executes cubes concurrently, so
 it is what checks the shared-memory kernels against a real GPU.
 
-### Python Package (PyPI)
-
-```bash
-pip install xgboost_rs
-```
-
 ## Quick Start (Rust)
 
 ```rust
-use xgboost_rs::parameters::{TrainParam, GrowPolicy};
+use xgboost_cubecl::parameters::{TrainParam, GrowPolicy};
 
 let param = TrainParam {
     max_depth: 6,

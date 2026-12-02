@@ -159,7 +159,10 @@ pub trait Objective {
     /// needs the AFT distribution and scale, and `quantile`/`expectile` need
     /// the alphas, none of which the metric's *name* can carry. Objectives that
     /// own such a metric override this; everything else builds from the name.
-    fn make_metric(&self, spec: &crate::parameters::EvalMetric) -> Result<Box<dyn crate::metric::Metric>> {
+    fn make_metric(
+        &self,
+        spec: &crate::parameters::EvalMetric,
+    ) -> Result<Box<dyn crate::metric::Metric>> {
         crate::metric::create_from(spec)
     }
 
@@ -202,7 +205,11 @@ pub fn fit_intercept<O: Objective + ?Sized>(obj: &mut O, info: &MetaInfo) -> Vec
     // changes the length (`multi:softmax`) is not one an intercept can take.
     let mut transformed = out.clone();
     obj.pred_transform(&mut transformed);
-    if transformed.len() == out.len() { transformed } else { out }
+    if transformed.len() == out.len() {
+        transformed
+    } else {
+        out
+    }
 }
 
 /// `FitInterceptGlmLike::InitEstimation`: the weighted label mean.
@@ -279,16 +286,22 @@ pub(crate) fn sigmoid(x: f32) -> f32 {
 pub fn create(spec: &ObjectiveSpec, scale_pos_weight: f32) -> Result<Box<dyn Objective>> {
     use ObjectiveSpec::*;
     Ok(match spec {
-        RegSquaredError | RegLinear => {
-            Box::new(RegLossObj::new(regression::Loss::SquaredError, scale_pos_weight))
-        }
-        RegSquaredLogError => {
-            Box::new(RegLossObj::new(regression::Loss::SquaredLogError, scale_pos_weight))
-        }
-        RegLogistic => Box::new(RegLossObj::new(regression::Loss::Logistic, scale_pos_weight)),
-        BinaryLogistic => {
-            Box::new(RegLossObj::new(regression::Loss::BinaryLogistic, scale_pos_weight))
-        }
+        RegSquaredError | RegLinear => Box::new(RegLossObj::new(
+            regression::Loss::SquaredError,
+            scale_pos_weight,
+        )),
+        RegSquaredLogError => Box::new(RegLossObj::new(
+            regression::Loss::SquaredLogError,
+            scale_pos_weight,
+        )),
+        RegLogistic => Box::new(RegLossObj::new(
+            regression::Loss::Logistic,
+            scale_pos_weight,
+        )),
+        BinaryLogistic => Box::new(RegLossObj::new(
+            regression::Loss::BinaryLogistic,
+            scale_pos_weight,
+        )),
         BinaryLogitRaw => Box::new(LogitRaw::new(scale_pos_weight)),
         BinaryHinge => Box::new(classification::BinaryHinge),
         RegPseudoHuberError { huber_slope } => Box::new(PseudoHuber::new(*huber_slope)),
@@ -300,14 +313,18 @@ pub fn create(spec: &ObjectiveSpec, scale_pos_weight: f32) -> Result<Box<dyn Obj
             Box::new(ExpectileRegression::new(expectile_alpha.clone())?)
         }
         RegGamma => Box::new(GammaRegression),
-        RegTweedie { tweedie_variance_power } => {
-            Box::new(TweedieRegression::new(*tweedie_variance_power))
-        }
+        RegTweedie {
+            tweedie_variance_power,
+        } => Box::new(TweedieRegression::new(*tweedie_variance_power)),
         CountPoisson { max_delta_step } => Box::new(PoissonRegression::new(*max_delta_step)),
         SurvivalCox => Box::new(CoxRegression),
-        SurvivalAft { aft_loss_distribution, aft_loss_distribution_scale } => {
-            Box::new(AftSurvival::new(*aft_loss_distribution, *aft_loss_distribution_scale))
-        }
+        SurvivalAft {
+            aft_loss_distribution,
+            aft_loss_distribution_scale,
+        } => Box::new(AftSurvival::new(
+            *aft_loss_distribution,
+            *aft_loss_distribution_scale,
+        )),
         MultiSoftmax { num_class } => Box::new(SoftmaxMultiClass::new(*num_class as usize, false)),
         MultiSoftprob { num_class } => Box::new(SoftmaxMultiClass::new(*num_class as usize, true)),
         RankPairwise(p) => Box::new(LambdaRank::new(RankLoss::Pairwise, *p)),
@@ -333,7 +350,10 @@ pub(crate) fn check_labels(
     reason: &str,
 ) -> Result<()> {
     if let Some(bad) = info.labels.iter().copied().find(|y| !ok(*y)) {
-        return Err(Error::invalid("objective", format!("`{name}`: {reason}, got label {bad}")));
+        return Err(Error::invalid(
+            "objective",
+            format!("`{name}`: {reason}, got label {bad}"),
+        ));
     }
     Ok(())
 }
@@ -377,15 +397,26 @@ mod tests {
             let obj = create_by_name(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             // `reg:linear` is the deprecated spelling of squared error and
             // reports the objective it actually is, as upstream does.
-            let expected = if name == "reg:linear" { "reg:squarederror" } else { name };
+            let expected = if name == "reg:linear" {
+                "reg:squarederror"
+            } else {
+                name
+            };
             assert_eq!(obj.name(), expected);
-            assert!(!obj.default_metric().is_empty(), "{name} has no default metric");
+            assert!(
+                !obj.default_metric().is_empty(),
+                "{name} has no default metric"
+            );
         }
         for spec in [
             Spec::MultiSoftmax { num_class: 3 },
             Spec::MultiSoftprob { num_class: 3 },
-            Spec::RegQuantileError { quantile_alpha: vec![0.5] },
-            Spec::RegExpectileError { expectile_alpha: vec![0.5] },
+            Spec::RegQuantileError {
+                quantile_alpha: vec![0.5],
+            },
+            Spec::RegExpectileError {
+                expectile_alpha: vec![0.5],
+            },
         ] {
             let obj = create(&spec, 1.0).unwrap();
             assert_eq!(obj.name(), spec.name());
@@ -406,6 +437,9 @@ mod tests {
         assert_eq!(weighted_quantile(1.0, &values, None), 4.0);
         assert_eq!(weighted_quantile(0.5, &values, None), 2.5);
         // A weight concentrated on one value pulls every quantile onto it.
-        assert_eq!(weighted_quantile(0.5, &values, Some(&[0.0, 0.0, 1.0, 0.0])), 3.0);
+        assert_eq!(
+            weighted_quantile(0.5, &values, Some(&[0.0, 0.0, 1.0, 0.0])),
+            3.0
+        );
     }
 }

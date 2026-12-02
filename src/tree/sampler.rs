@@ -97,7 +97,11 @@ impl RowSampler {
         let threshold = sampling_threshold(&reg_abs_grad, sample_rows);
 
         let mut probability: Vec<f32> = Vec::with_capacity(gpair.len());
-        probability.extend(reg_abs_grad.iter().map(|&g| sampling_probability(threshold, g)));
+        probability.extend(
+            reg_abs_grad
+                .iter()
+                .map(|&g| sampling_probability(threshold, g)),
+        );
 
         for_each_row_indexed(gpair, seed, threads, |i, pair, draw| {
             let p = probability[i];
@@ -135,13 +139,16 @@ fn for_each_row_indexed(
     f: impl Fn(usize, &mut GradientPair, u64) + Sync + Send,
 ) {
     threading::install_with(threads, || {
-        gpair.par_chunks_mut(CHUNK_ROWS).enumerate().for_each(|(c, chunk)| {
-            let begin = c * CHUNK_ROWS;
-            let mut engine = Lcg63::new(Lcg63::skip(begin as u64, seed));
-            for (k, pair) in chunk.iter_mut().enumerate() {
-                f(begin + k, pair, engine.next_u64());
-            }
-        });
+        gpair
+            .par_chunks_mut(CHUNK_ROWS)
+            .enumerate()
+            .for_each(|(c, chunk)| {
+                let begin = c * CHUNK_ROWS;
+                let mut engine = Lcg63::new(Lcg63::skip(begin as u64, seed));
+                for (k, pair) in chunk.iter_mut().enumerate() {
+                    f(begin + k, pair, engine.next_u64());
+                }
+            });
     });
 }
 
@@ -206,7 +213,11 @@ fn sampling_probability(threshold: f32, reg_abs_grad: f32) -> f32 {
         // An infinite threshold is an empty sampling budget.
         return 0.0;
     }
-    let u = if threshold.abs() < RT_EPS { RT_EPS.copysign(threshold) } else { threshold };
+    let u = if threshold.abs() < RT_EPS {
+        RT_EPS.copysign(threshold)
+    } else {
+        threshold
+    };
     reg_abs_grad / u
 }
 
@@ -216,7 +227,10 @@ mod tests {
 
     fn pairs(n: usize) -> Vec<GradientPair> {
         (0..n)
-            .map(|i| GradientPair { grad: (i as f32) - 50.0, hess: 1.0 })
+            .map(|i| GradientPair {
+                grad: (i as f32) - 50.0,
+                hess: 1.0,
+            })
             .collect()
     }
 
@@ -292,8 +306,14 @@ mod tests {
 
         // Rows at the extremes have the largest |gradient| and survive; the
         // rows near the middle are the ones dropped.
-        assert!(g[0].hess != 0.0, "the largest negative gradient must survive");
-        assert!(g[1999].hess != 0.0, "the largest positive gradient must survive");
+        assert!(
+            g[0].hess != 0.0,
+            "the largest negative gradient must survive"
+        );
+        assert!(
+            g[1999].hess != 0.0,
+            "the largest positive gradient must survive"
+        );
         let dropped = 2000 - kept(&g);
         assert!(dropped > 0, "some rows must be dropped");
         let mid_dropped = g[900..1100].iter().filter(|p| p.hess == 0.0).count();
@@ -325,8 +345,12 @@ mod tests {
     fn identical_gradients_still_produce_a_usable_threshold() {
         // The degenerate branch of `CalculateThreshold`: no `u` beats its lower
         // bound, so the fallback has to keep the fit going.
-        let flat: Vec<GradientPair> =
-            (0..1000).map(|_| GradientPair { grad: 1.0, hess: 1.0 }).collect();
+        let flat: Vec<GradientPair> = (0..1000)
+            .map(|_| GradientPair {
+                grad: 1.0,
+                hess: 1.0,
+            })
+            .collect();
         let sampler = RowSampler::new(SamplingMethod::GradientBased, 0.5);
         let mut g = flat;
         sampler.sample(&mut g, 3, 1);

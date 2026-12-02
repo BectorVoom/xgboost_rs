@@ -28,15 +28,14 @@
 
 use std::time::Instant;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::data::FeatureType;
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, DartParameters, Device, EvalMetric, FeatureSelector,
     GeneralParameters, GrowPolicy, LearningTaskParameters, LinearBoosterParameters, LinearUpdater,
     MonotoneConstraint, MultiStrategy, Objective, SamplingMethod, TrainingParameters,
-    TreeBoosterParameters,
-    TreeMethod, VerboseEval, Verbosity,
+    TreeBoosterParameters, TreeMethod, VerboseEval, Verbosity,
 };
-use xgboost_rs::data::FeatureType;
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 struct Args {
     rows: usize,
@@ -71,7 +70,9 @@ fn parse_args() -> Args {
     let mut i = 0;
     while i < argv.len() {
         let value = || -> String {
-            argv.get(i + 1).cloned().unwrap_or_else(|| panic!("{} needs a value", argv[i]))
+            argv.get(i + 1)
+                .cloned()
+                .unwrap_or_else(|| panic!("{} needs a value", argv[i]))
         };
         match argv[i].as_str() {
             "--rows" => args.rows = value().parse().unwrap(),
@@ -175,7 +176,7 @@ fn categorical_data(args: &Args, n_cats: u32) -> DMatrix {
         .map(|r| {
             let code = x[r * features] as u32;
             // Alternating membership: no threshold on the code separates it.
-            f32::from(code % 2 == 0) + x[r * features + 2 % features]
+            f32::from(code.is_multiple_of(2)) + x[r * features + 2 % features]
         })
         .collect();
 
@@ -216,7 +217,9 @@ fn graded_sparsity_data(args: &Args) -> DMatrix {
     let mut rng = Rng(0x1234_5678_9abc_def0);
     let (rows, features) = (args.rows, args.features);
     let mut x: Vec<f32> = (0..rows * features).map(|_| rng.next_f32()).collect();
-    let y: Vec<f32> = (0..rows).map(|r| x[r * features + features - 1] * 2.0).collect();
+    let y: Vec<f32> = (0..rows)
+        .map(|r| x[r * features + features - 1] * 2.0)
+        .collect();
 
     let mut mask = Rng(0x9e37_79b9_7f4a_7c15);
     for r in 0..rows {
@@ -238,7 +241,9 @@ fn graded_sparsity_data(args: &Args) -> DMatrix {
 /// The same features, with class indices in `[0, num_class)`.
 fn class_label_data(args: &Args, num_class: u32) -> DMatrix {
     let mut d = make_data(args.rows, args.features);
-    let labels: Vec<f32> = (0..args.rows).map(|i| (i % num_class as usize) as f32).collect();
+    let labels: Vec<f32> = (0..args.rows)
+        .map(|i| (i % num_class as usize) as f32)
+        .collect();
     d.set_labels(&labels).unwrap();
     d
 }
@@ -266,11 +271,7 @@ fn base_params(tree: TreeBoosterParameters, args: &Args) -> TrainingParameters {
 /// `None` when the configuration is refused, which `--device cuda` does to the
 /// `exact` rows: a refusal is a fact about the device, not a reason to abort
 /// the sweep, so the row says so and the rest of the group still runs.
-fn time_fit(
-    params: &TrainingParameters,
-    d: &DMatrix,
-    repeats: usize,
-) -> Option<(f64, f64)> {
+fn time_fit(params: &TrainingParameters, d: &DMatrix, repeats: usize) -> Option<(f64, f64)> {
     let mut best = f64::INFINITY;
     let mut rmse = f64::NAN;
     for _ in 0..repeats {
@@ -292,7 +293,11 @@ struct Case {
 
 impl Case {
     fn new(label: impl Into<String>, params: TrainingParameters) -> Self {
-        Self { label: label.into(), params, data: None }
+        Self {
+            label: label.into(),
+            params,
+            data: None,
+        }
     }
 
     fn with_data(mut self, data: DMatrix) -> Self {
@@ -317,7 +322,11 @@ fn main() {
         args.features,
         args.rounds,
         args.repeats,
-        if args.threads == 0 { xgboost_rs::num_threads() as u32 } else { args.threads },
+        if args.threads == 0 {
+            xgboost_cubecl::num_threads() as u32
+        } else {
+            args.threads
+        },
         args.device,
     );
     println!();
@@ -331,12 +340,18 @@ fn main() {
         println!("== {} ==", group.name);
         // The score column is whatever metric the fit reports, which is the
         // objective's default unless the case chose one.
-        println!("{:<28} {:>9} {:>9} {:>8}   train-metric", "case", "s/fit", "ms/round", "rel");
+        println!(
+            "{:<28} {:>9} {:>9} {:>8}   train-metric",
+            "case", "s/fit", "ms/round", "rel"
+        );
         let mut baseline = f64::NAN;
         for case in &group.cases {
             let matrix = case.data.as_ref().unwrap_or(&d);
             let Some((seconds, score)) = time_fit(&case.params, matrix, args.repeats) else {
-                println!("{:<28} {:>9} {:>9} {:>8}   —", case.label, "refused", "—", "—");
+                println!(
+                    "{:<28} {:>9} {:>9} {:>8}   —",
+                    case.label, "refused", "—", "—"
+                );
                 continue;
             };
             if baseline.is_nan() {
@@ -382,7 +397,13 @@ fn groups(args: &Args) -> Vec<Group> {
             .map(|max_depth| {
                 Case::new(
                     format!("max_depth={max_depth}"),
-                    base_params(TreeBoosterParameters { max_depth, ..tree() }, args),
+                    base_params(
+                        TreeBoosterParameters {
+                            max_depth,
+                            ..tree()
+                        },
+                        args,
+                    ),
                 )
             })
             .collect(),
@@ -422,13 +443,20 @@ fn groups(args: &Args) -> Vec<Group> {
             sampling.push(Case::new(
                 format!("{method}/subsample={subsample}"),
                 base_params(
-                    TreeBoosterParameters { subsample, sampling_method: method, ..tree() },
+                    TreeBoosterParameters {
+                        subsample,
+                        sampling_method: method,
+                        ..tree()
+                    },
                     args,
                 ),
             ));
         }
     }
-    groups.push(Group { name: "subsample", cases: sampling });
+    groups.push(Group {
+        name: "subsample",
+        cases: sampling,
+    });
 
     // Column sampling: fewer candidate features per node means less split
     // evaluation, though the histograms are still built over every column.
@@ -436,18 +464,39 @@ fn groups(args: &Args) -> Vec<Group> {
     for ratio in [0.5f32, 0.25] {
         colsample.push(Case::new(
             format!("colsample_bytree={ratio}"),
-            base_params(TreeBoosterParameters { colsample_bytree: ratio, ..tree() }, args),
+            base_params(
+                TreeBoosterParameters {
+                    colsample_bytree: ratio,
+                    ..tree()
+                },
+                args,
+            ),
         ));
         colsample.push(Case::new(
             format!("colsample_bylevel={ratio}"),
-            base_params(TreeBoosterParameters { colsample_bylevel: ratio, ..tree() }, args),
+            base_params(
+                TreeBoosterParameters {
+                    colsample_bylevel: ratio,
+                    ..tree()
+                },
+                args,
+            ),
         ));
         colsample.push(Case::new(
             format!("colsample_bynode={ratio}"),
-            base_params(TreeBoosterParameters { colsample_bynode: ratio, ..tree() }, args),
+            base_params(
+                TreeBoosterParameters {
+                    colsample_bynode: ratio,
+                    ..tree()
+                },
+                args,
+            ),
         ));
     }
-    groups.push(Group { name: "colsample", cases: colsample });
+    groups.push(Group {
+        name: "colsample",
+        cases: colsample,
+    });
 
     // Forest width: a round grows this many trees, so the cost is linear.
     groups.push(Group {
@@ -498,7 +547,10 @@ fn groups(args: &Args) -> Vec<Group> {
             args,
         ),
     ));
-    groups.push(Group { name: "constraints", cases: constraints });
+    groups.push(Group {
+        name: "constraints",
+        cases: constraints,
+    });
 
     // Histogram cache size. Bounds how many released histogram buffers are
     // held for reuse; below the tree's width every level re-allocates.
@@ -531,9 +583,15 @@ fn groups(args: &Args) -> Vec<Group> {
         Objective::RegAbsoluteError,
         Objective::RegPseudoHuberError { huber_slope: 1.0 },
         Objective::RegLogistic,
-        Objective::CountPoisson { max_delta_step: 0.7 },
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
-        Objective::RegQuantileError { quantile_alpha: vec![0.5] },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.5],
+        },
         Objective::SurvivalCox,
     ] {
         let mut params = base_params(tree(), args);
@@ -541,11 +599,12 @@ fn groups(args: &Args) -> Vec<Group> {
         // The shared labels are unbounded reals; the logistic and log-link
         // objectives need their own range, so those cases bring their own
         // matrix rather than being dropped from the sweep.
-        objectives.push(
-            Case::new(objective.name(), params).with_data(unit_label_data(args)),
-        );
+        objectives.push(Case::new(objective.name(), params).with_data(unit_label_data(args)));
     }
-    groups.push(Group { name: "objective", cases: objectives });
+    groups.push(Group {
+        name: "objective",
+        cases: objectives,
+    });
 
     // Output groups: a round grows one tree per class, so the cost is linear
     // in `num_class` and this is the single most expensive knob a
@@ -572,13 +631,19 @@ fn groups(args: &Args) -> Vec<Group> {
         EvalMetric::Logloss,
         EvalMetric::Auc,
         EvalMetric::Aucpr,
-        EvalMetric::Ndcg { top_n: None, minus: false },
+        EvalMetric::Ndcg {
+            top_n: None,
+            minus: false,
+        },
     ] {
         let mut params = base_params(tree(), args);
         params.booster.learning.eval_metric = vec![metric.clone()];
         metrics.push(Case::new(metric.to_string(), params).with_data(unit_label_data(args)));
     }
-    groups.push(Group { name: "eval_metric", cases: metrics });
+    groups.push(Group {
+        name: "eval_metric",
+        cases: metrics,
+    });
 
     // DART: every round drops trees, which costs a prediction pass over the
     // dropped ones and grows with the ensemble.
@@ -592,7 +657,10 @@ fn groups(args: &Args) -> Vec<Group> {
         });
         dart.push(Case::new(format!("dart/rate_drop={rate_drop}"), params));
     }
-    groups.push(Group { name: "dart", cases: dart });
+    groups.push(Group {
+        name: "dart",
+        cases: dart,
+    });
 
     // Tree method. The three do fundamentally different amounts of work per
     // level: `hist` bins once up front and reduces histograms, `approx`
@@ -602,21 +670,35 @@ fn groups(args: &Args) -> Vec<Group> {
     for tree_method in [TreeMethod::Hist, TreeMethod::Approx, TreeMethod::Exact] {
         methods.push(Case::new(
             tree_method.to_string(),
-            base_params(TreeBoosterParameters { tree_method, ..tree() }, args),
+            base_params(
+                TreeBoosterParameters {
+                    tree_method,
+                    ..tree()
+                },
+                args,
+            ),
         ));
     }
     // `approx` only re-sketches when the hessian moves, so the same sweep on a
     // logistic objective is the one that pays the full per-round cost.
     for tree_method in [TreeMethod::Hist, TreeMethod::Approx] {
-        let mut params =
-            base_params(TreeBoosterParameters { tree_method, ..tree() }, args);
+        let mut params = base_params(
+            TreeBoosterParameters {
+                tree_method,
+                ..tree()
+            },
+            args,
+        );
         params.booster.learning.objective = Objective::RegLogistic;
         methods.push(
             Case::new(format!("{tree_method} (varying hessian)"), params)
                 .with_data(unit_label_data(args)),
         );
     }
-    groups.push(Group { name: "tree_method", cases: methods });
+    groups.push(Group {
+        name: "tree_method",
+        cases: methods,
+    });
 
     // `opt_dense_col` is the `exact` updater's one speed knob: a column
     // sparser than this threshold gets a *second*, forward scan on top of the
@@ -666,32 +748,46 @@ fn groups(args: &Args) -> Vec<Group> {
         });
         linear.push(Case::new(format!("gblinear/{updater}/{selector}"), params));
     }
-    groups.push(Group { name: "gblinear", cases: linear });
+    groups.push(Group {
+        name: "gblinear",
+        cases: linear,
+    });
 
     // Categorical splits. The two enumerators differ in shape, not just in
     // constant factor: one-hot scans each category once, partitioning sorts
     // the categories by weight first and then scans that order twice.
     for n_cats in [8u32, 64] {
         let data = categorical_data(args, n_cats);
-        let mut cases = vec![Case::new(
-            format!("numeric baseline/{n_cats} values"),
-            base_params(tree(), args),
-        )
-        .with_data({
-            // The identical matrix, read as ordered numbers: the cost of *not*
-            // splitting on categories, for reference.
-            let mut numeric = categorical_data(args, n_cats);
-            numeric.set_feature_types(&vec![FeatureType::Numerical; args.features]).unwrap();
-            numeric
-        })];
+        let mut cases = vec![
+            Case::new(
+                format!("numeric baseline/{n_cats} values"),
+                base_params(tree(), args),
+            )
+            .with_data({
+                // The identical matrix, read as ordered numbers: the cost of *not*
+                // splitting on categories, for reference.
+                let mut numeric = categorical_data(args, n_cats);
+                numeric
+                    .set_feature_types(&vec![FeatureType::Numerical; args.features])
+                    .unwrap();
+                numeric
+            }),
+        ];
         // Below the category count is one-hot; above it, partitioning.
         for max_cat_to_onehot in [1u32, n_cats + 1] {
-            let label = if max_cat_to_onehot == 1 { "partition" } else { "one-hot" };
+            let label = if max_cat_to_onehot == 1 {
+                "partition"
+            } else {
+                "one-hot"
+            };
             cases.push(
                 Case::new(
                     format!("{label}/{n_cats} cats"),
                     base_params(
-                        TreeBoosterParameters { max_cat_to_onehot, ..tree() },
+                        TreeBoosterParameters {
+                            max_cat_to_onehot,
+                            ..tree()
+                        },
                         args,
                     ),
                 )
@@ -715,20 +811,23 @@ fn groups(args: &Args) -> Vec<Group> {
                 .with_data(data.clone()),
             );
         }
-        groups.push(Group { name: "categorical", cases });
+        groups.push(Group {
+            name: "categorical",
+            cases,
+        });
     }
 
     // Column layout. Pure memory-versus-probe-cost: every row here fits the
     // same model, so any difference is storage alone — which is why the label
     // carries what the threshold actually chose.
     let graded = graded_sparsity_data(args);
-    let cuts = xgboost_rs::data::cuts::build_cuts(&graded, tree().max_bin).unwrap();
+    let cuts = xgboost_cubecl::data::cuts::build_cuts(&graded, tree().max_bin).unwrap();
     groups.push(Group {
         name: "sparse_threshold",
         cases: [0.0f64, 0.2, 0.5, 1.0]
             .into_iter()
             .map(|sparse_threshold| {
-                let gi = xgboost_rs::data::gradient_index::build_gradient_index_with(
+                let gi = xgboost_cubecl::data::gradient_index::build_gradient_index_with(
                     &graded,
                     &cuts,
                     sparse_threshold,
@@ -741,7 +840,13 @@ fn groups(args: &Args) -> Vec<Group> {
                         args.features,
                         gi.column_size_bytes() as f64 / (1 << 20) as f64
                     ),
-                    base_params(TreeBoosterParameters { sparse_threshold, ..tree() }, args),
+                    base_params(
+                        TreeBoosterParameters {
+                            sparse_threshold,
+                            ..tree()
+                        },
+                        args,
+                    ),
                 )
                 .with_data(graded.clone())
             })
@@ -755,16 +860,25 @@ fn groups(args: &Args) -> Vec<Group> {
         let data = multi_target_data(args, n_targets);
         groups.push(Group {
             name: "multi_strategy",
-            cases: [MultiStrategy::OneOutputPerTree, MultiStrategy::MultiOutputTree]
-                .into_iter()
-                .map(|multi_strategy| {
-                    Case::new(
-                        format!("{multi_strategy}/{n_targets} targets"),
-                        base_params(TreeBoosterParameters { multi_strategy, ..tree() }, args),
-                    )
-                    .with_data(data.clone())
-                })
-                .collect(),
+            cases: [
+                MultiStrategy::OneOutputPerTree,
+                MultiStrategy::MultiOutputTree,
+            ]
+            .into_iter()
+            .map(|multi_strategy| {
+                Case::new(
+                    format!("{multi_strategy}/{n_targets} targets"),
+                    base_params(
+                        TreeBoosterParameters {
+                            multi_strategy,
+                            ..tree()
+                        },
+                        args,
+                    ),
+                )
+                .with_data(data.clone())
+            })
+            .collect(),
         });
     }
 

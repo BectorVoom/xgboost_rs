@@ -61,7 +61,7 @@
 //! # Example
 //!
 //! ```
-//! use xgboost_rs::parameters::{
+//! use xgboost_cubecl::parameters::{
 //!     BoosterParameters, Device, EvalMetric, GeneralParameters, LearningTaskParameters,
 //!     Objective, SamplingMethod, ToConfig, TreeBoosterParameters, TreeMethod,
 //! };
@@ -96,7 +96,7 @@
 //! assert_eq!(config["device"], "cuda:0");
 //! assert_eq!(config["booster"], "gbtree");
 //! assert_eq!(config["eval_metric"], "logloss,auc");
-//! # Ok::<(), xgboost_rs::Error>(())
+//! # Ok::<(), xgboost_cubecl::Error>(())
 //! ```
 
 mod config;
@@ -134,8 +134,8 @@ pub use tree::{
     UpdaterDevice,
 };
 
-use config::{ConfigEntry as Entry, push};
 use crate::error::Result;
+use config::{ConfigEntry as Entry, push};
 
 /// Which booster the fit uses, along with that booster's parameters.
 ///
@@ -267,9 +267,7 @@ impl BoosterParameters {
             );
         }
         if self.learning.objective == Objective::RegLinear {
-            warnings.push(
-                "`reg:linear` is deprecated; use `reg:squarederror` instead".to_owned(),
-            );
+            warnings.push("`reg:linear` is deprecated; use `reg:squarederror` instead".to_owned());
         }
         // `shotgun` is hogwild parallel coordinate descent, and neither this
         // crate nor upstream has a device version of it. Upstream accepts the
@@ -289,9 +287,7 @@ impl BoosterParameters {
             && tree.subsample == 1.0
             && tree.sampling_method != SamplingMethod::Uniform
         {
-            warnings.push(
-                "`sampling_method` has no effect while `subsample` is 1".to_owned(),
-            );
+            warnings.push("`sampling_method` has no effect while `subsample` is 1".to_owned());
         }
         warnings
     }
@@ -376,12 +372,23 @@ mod tests {
 
     #[test]
     fn rejects_exact_on_gpu_only_when_the_device_is_a_gpu() {
-        let exact = TreeBoosterParameters::builder().tree_method(TreeMethod::Exact).build().unwrap();
+        let exact = TreeBoosterParameters::builder()
+            .tree_method(TreeMethod::Exact)
+            .build()
+            .unwrap();
 
-        BoosterParameters::builder().tree(exact.clone()).build().unwrap();
+        BoosterParameters::builder()
+            .tree(exact.clone())
+            .build()
+            .unwrap();
 
         let err = BoosterParameters::builder()
-            .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+            .general(
+                GeneralParameters::builder()
+                    .device(Device::cuda(0))
+                    .build()
+                    .unwrap(),
+            )
             .tree(exact)
             .build()
             .unwrap_err();
@@ -392,7 +399,12 @@ mod tests {
     fn accepts_gblinear_on_gpu_and_warns_about_shotgun() {
         // `coord_descent` has a device implementation and is accepted silently.
         let coord = BoosterParameters::builder()
-            .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+            .general(
+                GeneralParameters::builder()
+                    .device(Device::cuda(0))
+                    .build()
+                    .unwrap(),
+            )
             .linear(
                 LinearBoosterParameters::builder()
                     .updater(LinearUpdater::CoordDescent)
@@ -406,17 +418,28 @@ mod tests {
         // `shotgun` does not, and runs on the CPU — which is worth saying,
         // because `device` is then the parameter doing nothing.
         let shotgun = BoosterParameters::builder()
-            .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+            .general(
+                GeneralParameters::builder()
+                    .device(Device::cuda(0))
+                    .build()
+                    .unwrap(),
+            )
             .linear(LinearBoosterParameters::default())
             .build()
             .unwrap();
         assert!(
-            shotgun.warnings().iter().any(|w| w.contains("shotgun") && w.contains("CPU")),
+            shotgun
+                .warnings()
+                .iter()
+                .any(|w| w.contains("shotgun") && w.contains("CPU")),
             "{:?}",
             shotgun.warnings()
         );
 
-        BoosterParameters::builder().linear(LinearBoosterParameters::default()).build().unwrap();
+        BoosterParameters::builder()
+            .linear(LinearBoosterParameters::default())
+            .build()
+            .unwrap();
     }
 
     #[test]
@@ -428,13 +451,23 @@ mod tests {
         );
 
         let gpu = BoosterParameters::builder()
-            .general(GeneralParameters::builder().device(Device::cuda(1)).build().unwrap())
+            .general(
+                GeneralParameters::builder()
+                    .device(Device::cuda(1))
+                    .build()
+                    .unwrap(),
+            )
             .build()
             .unwrap();
-        assert_eq!(gpu.resolved_updaters().unwrap(), Some(vec![TreeUpdaterName::GrowGpuHist]));
+        assert_eq!(
+            gpu.resolved_updaters().unwrap(),
+            Some(vec![TreeUpdaterName::GrowGpuHist])
+        );
 
-        let linear =
-            BoosterParameters::builder().linear(LinearBoosterParameters::default()).build().unwrap();
+        let linear = BoosterParameters::builder()
+            .linear(LinearBoosterParameters::default())
+            .build()
+            .unwrap();
         assert_eq!(linear.resolved_updaters().unwrap(), None);
     }
 
@@ -473,7 +506,12 @@ mod tests {
             )
             .build()
             .unwrap();
-        assert!(explicit_updater.warnings().iter().any(|w| w.contains("updater")));
+        assert!(
+            explicit_updater
+                .warnings()
+                .iter()
+                .any(|w| w.contains("updater"))
+        );
 
         let ineffective_sampling = BoosterParameters::builder()
             .tree(
@@ -484,7 +522,12 @@ mod tests {
             )
             .build()
             .unwrap();
-        assert!(ineffective_sampling.warnings().iter().any(|w| w.contains("subsample")));
+        assert!(
+            ineffective_sampling
+                .warnings()
+                .iter()
+                .any(|w| w.contains("subsample"))
+        );
 
         assert!(BoosterParameters::default().warnings().is_empty());
     }

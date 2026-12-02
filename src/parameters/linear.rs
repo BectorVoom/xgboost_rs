@@ -99,7 +99,10 @@ impl LinearBoosterParameters {
 
         // `ShotgunUpdater::Configure` rejects anything but cyclic/shuffle.
         if self.updater == LinearUpdater::Shotgun
-            && !matches!(self.feature_selector, FeatureSelector::Cyclic | FeatureSelector::Shuffle)
+            && !matches!(
+                self.feature_selector,
+                FeatureSelector::Cyclic | FeatureSelector::Shuffle
+            )
         {
             return Err(Error::invalid(
                 "feature_selector",
@@ -207,9 +210,11 @@ mod tests {
 
     #[test]
     fn rejects_selectors_shotgun_cannot_run() {
-        for selector in
-            [FeatureSelector::Greedy, FeatureSelector::Thrifty, FeatureSelector::Random]
-        {
+        for selector in [
+            FeatureSelector::Greedy,
+            FeatureSelector::Thrifty,
+            FeatureSelector::Random,
+        ] {
             let err = LinearBoosterParameters::builder()
                 .feature_selector(selector)
                 .build()
@@ -222,7 +227,10 @@ mod tests {
                 .build()
                 .unwrap();
         }
-        LinearBoosterParameters::builder().feature_selector(FeatureSelector::Shuffle).build().unwrap();
+        LinearBoosterParameters::builder()
+            .feature_selector(FeatureSelector::Shuffle)
+            .build()
+            .unwrap();
     }
 
     #[test]

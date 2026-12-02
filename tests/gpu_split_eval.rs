@@ -6,17 +6,17 @@
 //! sums are exact, so agreement must be exact too: same feature, same
 //! threshold, same default direction, same `loss_chg` bits.
 
-use xgboost_rs::gpu::DefaultRuntime as R;
-use xgboost_rs::gpu::GradientPairInt64;
-use xgboost_rs::gpu::evaluate_splits::{NodeInput, SplitConfig, SplitEvaluatorGpu};
-use xgboost_rs::parameters::MonotoneConstraint;
-use xgboost_rs::tree::evaluator::SplitEvaluator;
-use xgboost_rs::tree::param::{GradStats, SplitEntry, TrainParam};
+use xgboost_cubecl::gpu::DefaultRuntime as R;
+use xgboost_cubecl::gpu::GradientPairInt64;
+use xgboost_cubecl::gpu::evaluate_splits::{NodeInput, SplitConfig, SplitEvaluatorGpu};
+use xgboost_cubecl::parameters::MonotoneConstraint;
+use xgboost_cubecl::tree::evaluator::SplitEvaluator;
+use xgboost_cubecl::tree::param::{GradStats, SplitEntry, TrainParam};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
 fn client() -> cubecl::prelude::ComputeClient<R> {
-    xgboost_rs::gpu::default_client(0)
+    xgboost_cubecl::gpu::default_client(0)
 }
 
 /// xorshift, so a case is reproducible without pulling in a rng crate.
@@ -107,7 +107,12 @@ fn make_case(seed: u64, n_features: usize, bins_per_feature: &[usize], missing_r
 /// Sequential reference: `enumerate_forward` then `enumerate_backward`, reading
 /// the quantised bins and decoding each prefix once — exactly what the kernel
 /// does, but one bin at a time.
-fn cpu_best_split(case: &Case, p: &TrainParam, ev: &SplitEvaluator, allowed: &[bool]) -> SplitEntry {
+fn cpu_best_split(
+    case: &Case,
+    p: &TrainParam,
+    ev: &SplitEvaluator,
+    allowed: &[bool],
+) -> SplitEntry {
     let decode = |g: i64, h: i64| {
         GradStats::new(g as f64 * case.to_float_grad, h as f64 * case.to_float_hess)
     };
@@ -119,7 +124,10 @@ fn cpu_best_split(case: &Case, p: &TrainParam, ev: &SplitEvaluator, allowed: &[b
         if !allowed[fidx] {
             continue;
         }
-        let (ibegin, iend) = (case.cut_ptrs[fidx] as usize, case.cut_ptrs[fidx + 1] as usize);
+        let (ibegin, iend) = (
+            case.cut_ptrs[fidx] as usize,
+            case.cut_ptrs[fidx + 1] as usize,
+        );
         let mut feature = SplitEntry::default();
 
         // Forward: `left_sum` accumulates over ascending bins.
@@ -131,7 +139,14 @@ fn cpu_best_split(case: &Case, p: &TrainParam, ev: &SplitEvaluator, allowed: &[b
             let right = decode(case.parent.grad - lg, case.parent.hess - lh);
             let gain = ev.calc_split_gain(0, fidx as u32, p, &left, &right);
             if gain.is_finite() {
-                feature.update(gain - root_gain, fidx as u32, case.cut_values[i], false, left, right);
+                feature.update(
+                    gain - root_gain,
+                    fidx as u32,
+                    case.cut_values[i],
+                    false,
+                    left,
+                    right,
+                );
             }
         }
 
@@ -194,8 +209,10 @@ fn check(case: &Case, p: &TrainParam, constraints: &[MonotoneConstraint], allowe
     )
     .unwrap();
 
-    let parent_stats =
-        GradStats::new(case.parent.grad as f64 * case.to_float_grad, case.parent.hess as f64 * case.to_float_hess);
+    let parent_stats = GradStats::new(
+        case.parent.grad as f64 * case.to_float_grad,
+        case.parent.hess as f64 * case.to_float_hess,
+    );
     let node = NodeInput {
         hist_base: 0,
         parent_grad: case.parent.grad,
@@ -266,9 +283,9 @@ fn all_allowed(n: usize) -> Vec<bool> {
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
@@ -300,7 +317,10 @@ fn ragged_feature_widths() {
 fn honours_min_child_weight() {
     let case = make_case(19, 5, &[48; 5], 0.1);
     for mcw in [0.0f32, 1.0, 50.0, 5000.0] {
-        let p = TrainParam { min_child_weight: mcw, ..Default::default() };
+        let p = TrainParam {
+            min_child_weight: mcw,
+            ..Default::default()
+        };
         check(&case, &p, &[], &all_allowed(5));
     }
 }
@@ -309,7 +329,11 @@ fn honours_min_child_weight() {
 fn honours_lambda_and_alpha() {
     let case = make_case(23, 5, &[48; 5], 0.1);
     for (lambda, alpha) in [(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 2.5), (10.0, 7.5)] {
-        let p = TrainParam { reg_lambda: lambda, reg_alpha: alpha, ..Default::default() };
+        let p = TrainParam {
+            reg_lambda: lambda,
+            reg_alpha: alpha,
+            ..Default::default()
+        };
         check(&case, &p, &[], &all_allowed(5));
     }
 }
@@ -320,7 +344,10 @@ fn honours_lambda_and_alpha() {
 fn honours_max_delta_step() {
     let case = make_case(29, 5, &[48; 5], 0.1);
     for mds in [0.5f32, 2.0, 10.0] {
-        let p = TrainParam { max_delta_step: mds, ..Default::default() };
+        let p = TrainParam {
+            max_delta_step: mds,
+            ..Default::default()
+        };
         check(&case, &p, &[], &all_allowed(5));
     }
 }
@@ -395,7 +422,10 @@ fn batches_nodes_independently() {
         lower: f32::MIN,
         upper: f32::MAX,
     };
-    let second = NodeInput { hist_base: case.hist.len() as u32, ..node };
+    let second = NodeInput {
+        hist_base: case.hist.len() as u32,
+        ..node
+    };
 
     let mask = vec![1u32; 2 * n_features];
     let got = gpu
@@ -409,7 +439,10 @@ fn batches_nodes_independently() {
         )
         .unwrap();
 
-    assert_eq!(got[0], got[1], "the same histogram twice must split the same way");
+    assert_eq!(
+        got[0], got[1],
+        "the same histogram twice must split the same way"
+    );
     let expected = cpu_best_split(&case, &p, &ev, &all_allowed(n_features));
     assert_eq!(got[0].split_index(), expected.split_index());
     assert_eq!(got[0].loss_chg, expected.loss_chg);

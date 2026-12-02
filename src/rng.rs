@@ -63,7 +63,10 @@ impl Mt19937 {
                 .wrapping_mul(prev ^ (prev >> 30))
                 .wrapping_add(i as u32);
         }
-        Self { state, index: Self::N }
+        Self {
+            state,
+            index: Self::N,
+        }
     }
 
     /// The next 32-bit output, i.e. C++'s `engine()`.
@@ -123,7 +126,9 @@ impl Lcg63 {
     /// absorbing.
     pub fn new(seed: u64) -> Self {
         let state = seed % Self::MODULUS;
-        Self { state: if state == 0 { 1 } else { state } }
+        Self {
+            state: if state == 0 { 1 } else { state },
+        }
     }
 
     /// The state `exponent` steps on from `seed`, upstream's
@@ -145,8 +150,7 @@ impl Lcg63 {
 
     /// Advance and return, i.e. C++'s `engine()`.
     pub fn next_u64(&mut self) -> u64 {
-        self.state =
-            ((self.state as u128 * Self::BASE as u128) % Self::MODULUS as u128) as u64;
+        self.state = ((self.state as u128 * Self::BASE as u128) % Self::MODULUS as u128) as u64;
         self.state
     }
 }
@@ -164,7 +168,11 @@ impl Mt19937 {
         let value = (lo as f64 + hi as f64 * 4_294_967_296.0) / 18_446_744_073_709_551_616.0;
         // The division can round up to exactly 1, which the half-open range
         // forbids; libstdc++ caps it at the predecessor of 1.
-        if value >= 1.0 { F64_JUST_BELOW_ONE } else { value }
+        if value >= 1.0 {
+            F64_JUST_BELOW_ONE
+        } else {
+            value
+        }
     }
 }
 
@@ -187,7 +195,9 @@ impl MinStdRand {
     pub fn new(seed: u32) -> Self {
         let state = (seed as u64 % Self::MODULUS) as u32;
         // A zero state is absorbing, so the standard substitutes 1.
-        Self { state: if state == 0 { 1 } else { state } }
+        Self {
+            state: if state == 0 { 1 } else { state },
+        }
     }
 
     pub fn next_u32(&mut self) -> u32 {
@@ -337,7 +347,7 @@ pub fn shuffle<T>(items: &mut [T], rng: &mut Mt19937) {
         return;
     }
     let mut i = 1usize;
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         items.swap(i, uniform_int_below(rng, 2) as usize);
         i += 1;
     }
@@ -468,7 +478,11 @@ mod tests {
 
         let mut counted = Mt19937::new(0);
         counted.next_u32();
-        assert_eq!(rng.next_u32(), counted.next_u32(), "exactly one draw consumed");
+        assert_eq!(
+            rng.next_u32(),
+            counted.next_u32(),
+            "exactly one draw consumed"
+        );
 
         let mut rng = Mt19937::new(7);
         for _ in 0..10_000 {

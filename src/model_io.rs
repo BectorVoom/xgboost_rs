@@ -32,7 +32,11 @@ fn save_linear_model(learner: &Learner, linear: &GBLinear) -> String {
     let model = &linear.model;
     let is_multiclass = learner.objective().name().starts_with("multi:");
     let n_groups = model.num_output_group.max(1);
-    let (num_class, num_target) = if is_multiclass { (n_groups, 1) } else { (0, n_groups) };
+    let (num_class, num_target) = if is_multiclass {
+        (n_groups, 1)
+    } else {
+        (0, n_groups)
+    };
 
     let doc = json!({
         "learner": {
@@ -67,25 +71,38 @@ fn save_tree_model(booster: &Booster) -> String {
     let learner = booster.learner();
     let model = &learner.gbm().expect("checked by the caller").model;
 
-    let trees: Vec<Value> = model.trees.iter().enumerate().map(|(i, t)| tree_to_json(i, t)).collect();
+    let trees: Vec<Value> = model
+        .trees
+        .iter()
+        .enumerate()
+        .map(|(i, t)| tree_to_json(i, t))
+        .collect();
     // One entry per boosting round, so a round contributes
     // `num_parallel_tree * num_output_group` trees to a single interval.
     let per_round = model.trees_per_round();
-    let iteration_indptr: Vec<usize> =
-        (0..=model.trees.len() / per_round).map(|i| i * per_round).collect();
+    let iteration_indptr: Vec<usize> = (0..=model.trees.len() / per_round)
+        .map(|i| i * per_round)
+        .collect();
 
     // `num_class` and `num_target` split the output groups the way upstream
     // does: a classification model records classes, anything else targets.
     let is_multiclass = learner.objective().name().starts_with("multi:");
     let n_groups = model.num_output_group.max(1);
-    let (num_class, num_target) = if is_multiclass { (n_groups, 1) } else { (0, n_groups) };
+    let (num_class, num_target) = if is_multiclass {
+        (n_groups, 1)
+    } else {
+        (0, n_groups)
+    };
 
     // A DART model is a gbtree model plus the per-tree weights dropout left
     // behind, and it records itself under its own booster name.
     let is_dart = learner.gbm().expect("checked by the caller").is_dart();
     let booster_name = if is_dart { "dart" } else { "gbtree" };
-    let weight_drop: Vec<f32> =
-        if is_dart { model.tree_weight.clone() } else { Vec::new() };
+    let weight_drop: Vec<f32> = if is_dart {
+        model.tree_weight.clone()
+    } else {
+        Vec::new()
+    };
 
     let doc = json!({
         "learner": {
@@ -244,7 +261,9 @@ pub fn load_model(text: &str) -> Result<Booster> {
         return load_linear_model(learner_json);
     }
     if booster_name != "gbtree" && booster_name != "dart" {
-        return Err(Error::ModelFormat(format!("unsupported booster `{booster_name}`")));
+        return Err(Error::ModelFormat(format!(
+            "unsupported booster `{booster_name}`"
+        )));
     }
 
     let param = learner_json
@@ -277,12 +296,21 @@ pub fn load_model(text: &str) -> Result<Booster> {
     // Output groups: `num_class` for a classifier, `num_target` otherwise.
     let num_class = parse_str_usize(param, "num_class").unwrap_or(0);
     let num_target = parse_str_usize(param, "num_target").unwrap_or(1);
-    let num_output_group = if num_class > 0 { num_class } else { num_target.max(1) };
+    let num_output_group = if num_class > 0 {
+        num_class
+    } else {
+        num_target.max(1)
+    };
 
     let tree_info: Vec<u32> = learner_json
         .pointer("/gradient_booster/model/tree_info")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_u64()).map(|v| v as u32).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_u64())
+                .map(|v| v as u32)
+                .collect()
+        })
         .unwrap_or_else(|| vec![0; trees.len()]);
     if tree_info.len() != trees.len() {
         return Err(Error::ModelFormat(format!(
@@ -296,7 +324,12 @@ pub fn load_model(text: &str) -> Result<Booster> {
     let tree_weight: Vec<f32> = learner_json
         .pointer("/gradient_booster/weight_drop")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_f64).map(|v| v as f32).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_f64)
+                .map(|v| v as f32)
+                .collect()
+        })
         .filter(|w: &Vec<f32>| !w.is_empty())
         .unwrap_or_else(|| vec![1.0; trees.len()]);
     if tree_weight.len() != trees.len() {
@@ -310,8 +343,14 @@ pub fn load_model(text: &str) -> Result<Booster> {
     let obj = objective_from_model(objective_name, num_class)?;
     let metric = crate::metric::create(&obj.default_metric())?;
     let mut gbm = GBTree::new(num_feature, TrainParam::default());
-    gbm.model =
-        GBTreeModel { tree_weight, trees, tree_info, num_feature, num_parallel_tree, num_output_group };
+    gbm.model = GBTreeModel {
+        tree_weight,
+        trees,
+        tree_info,
+        num_feature,
+        num_parallel_tree,
+        num_output_group,
+    };
 
     let mut learner =
         Learner::from_model(obj, vec![metric], GradientBooster::Tree(gbm), base_score)?;
@@ -399,7 +438,11 @@ fn load_linear_model(learner_json: &Value) -> Result<Booster> {
     let num_feature = parse_str_usize(param, "num_feature")?;
     let num_class = parse_str_usize(param, "num_class").unwrap_or(0);
     let num_target = parse_str_usize(param, "num_target").unwrap_or(1);
-    let num_output_group = if num_class > 0 { num_class } else { num_target.max(1) };
+    let num_output_group = if num_class > 0 {
+        num_class
+    } else {
+        num_target.max(1)
+    };
 
     let objective_name = learner_json
         .pointer("/objective/name")
@@ -433,8 +476,12 @@ fn load_linear_model(learner_json: &Value) -> Result<Booster> {
 
     let obj = objective_from_model(objective_name, num_class)?;
     let metric = crate::metric::create(&obj.default_metric())?;
-    let model =
-        GBLinearModel { weight, num_feature, num_output_group, num_boosted_rounds };
+    let model = GBLinearModel {
+        weight,
+        num_feature,
+        num_output_group,
+        num_boosted_rounds,
+    };
     let mut learner = Learner::from_model(
         obj,
         vec![metric],
@@ -456,8 +503,12 @@ fn objective_from_model(
     use crate::parameters::Objective as Spec;
     let spec: Spec = name.parse()?;
     let spec = match (spec, num_class) {
-        (Spec::MultiSoftmax { .. }, k) if k > 0 => Spec::MultiSoftmax { num_class: k as u32 },
-        (Spec::MultiSoftprob { .. }, k) if k > 0 => Spec::MultiSoftprob { num_class: k as u32 },
+        (Spec::MultiSoftmax { .. }, k) if k > 0 => Spec::MultiSoftmax {
+            num_class: k as u32,
+        },
+        (Spec::MultiSoftprob { .. }, k) if k > 0 => Spec::MultiSoftprob {
+            num_class: k as u32,
+        },
         (other, _) => other,
     };
     crate::objective::create(&spec, 1.0)
@@ -495,7 +546,11 @@ fn tree_from_json(t: &Value, num_feature: usize) -> Result<RegTree> {
     let mut tree = RegTree::new(num_feature);
     tree.nodes = (0..n)
         .map(|i| Node {
-            parent: if parents[i] == ROOT_PARENT { INVALID_NODE } else { parents[i] as i32 },
+            parent: if parents[i] == ROOT_PARENT {
+                INVALID_NODE
+            } else {
+                parents[i] as i32
+            },
             left: left[i] as i32,
             right: right[i] as i32,
             split_index: split_indices[i] as u32,
@@ -607,7 +662,9 @@ fn load_categorical_split(tree: &mut RegTree, t: &Value, n: usize) -> Result<()>
         // The bit field is sized to the largest category it has to hold, which
         // is what upstream reconstructs too — the width is not recorded.
         let max_cat = codes.iter().copied().max().ok_or_else(|| {
-            Error::ModelFormat(format!("node {nid} is a categorical split with no categories"))
+            Error::ModelFormat(format!(
+                "node {nid} is a categorical split with no categories"
+            ))
         })?;
         let base = storage.len() as u32;
         let words = crate::tree::cat::storage_size(max_cat as usize + 1);
@@ -648,7 +705,11 @@ fn format_base_score(values: &[f32]) -> String {
         [] => "0.5".to_owned(),
         [single] => format_f32(*single),
         many => {
-            let joined = many.iter().map(|v| format_f32(*v)).collect::<Vec<_>>().join(",");
+            let joined = many
+                .iter()
+                .map(|v| format_f32(*v))
+                .collect::<Vec<_>>()
+                .join(",");
             format!("({joined})")
         }
     }
@@ -661,7 +722,10 @@ fn parse_base_score(v: &Value) -> Result<Vec<f32>> {
         .and_then(Value::as_str)
         .ok_or_else(|| Error::ModelFormat("missing `base_score`".into()))?;
     let body = text.trim();
-    let body = body.strip_prefix('(').and_then(|b| b.strip_suffix(')')).unwrap_or(body);
+    let body = body
+        .strip_prefix('(')
+        .and_then(|b| b.strip_suffix(')'))
+        .unwrap_or(body);
     body.split(',')
         .map(|part| {
             part.trim()
@@ -684,7 +748,10 @@ fn int_array(t: &Value, key: &str) -> Result<Vec<i64>> {
         .and_then(Value::as_array)
         .ok_or_else(|| Error::ModelFormat(format!("missing tree array `{key}`")))?
         .iter()
-        .map(|x| x.as_i64().ok_or_else(|| Error::ModelFormat(format!("`{key}` holds a non-integer"))))
+        .map(|x| {
+            x.as_i64()
+                .ok_or_else(|| Error::ModelFormat(format!("`{key}` holds a non-integer")))
+        })
         .collect()
 }
 

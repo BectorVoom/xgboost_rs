@@ -28,7 +28,9 @@ impl MultiClass {
     }
 
     pub fn logloss() -> Self {
-        Self { kind: Kind::Logloss }
+        Self {
+            kind: Kind::Logloss,
+        }
     }
 }
 
@@ -55,9 +57,12 @@ impl Metric for MultiClass {
                     let best = row
                         .iter()
                         .enumerate()
-                        .fold((0usize, f32::MIN), |acc, (c, &v)| {
-                            if v > acc.1 { (c, v) } else { acc }
-                        })
+                        .fold(
+                            (0usize, f32::MIN),
+                            |acc, (c, &v)| {
+                                if v > acc.1 { (c, v) } else { acc }
+                            },
+                        )
                         .0;
                     f64::from(best != label)
                 }

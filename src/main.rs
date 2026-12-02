@@ -1,10 +1,10 @@
 use anyhow::Context;
 
-use xgboost_rs::gpu::GradientPair;
-use xgboost_rs::gpu::ellpack::{EllpackLayout, EllpackMatrix};
-use xgboost_rs::gpu::histogram::HistogramBuilder;
-use xgboost_rs::gpu::quantiser::{GradientQuantiser, quantise};
-use xgboost_rs::gpu::{BACKEND, DefaultRuntime, default_client};
+use xgboost_cubecl::gpu::GradientPair;
+use xgboost_cubecl::gpu::ellpack::{EllpackLayout, EllpackMatrix};
+use xgboost_cubecl::gpu::histogram::HistogramBuilder;
+use xgboost_cubecl::gpu::quantiser::{GradientQuantiser, quantise};
+use xgboost_cubecl::gpu::{BACKEND, DefaultRuntime, default_client};
 
 fn main() -> anyhow::Result<()> {
     let client = default_client(0);
@@ -21,7 +21,10 @@ fn main() -> anyhow::Result<()> {
         layout: EllpackLayout::Dense,
     };
     let gpairs: Vec<GradientPair> = (0..6)
-        .map(|i| GradientPair { grad: i as f32 - 2.5, hess: 1.0 })
+        .map(|i| GradientPair {
+            grad: i as f32 - 2.5,
+            hess: 1.0,
+        })
         .collect();
 
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
@@ -31,7 +34,9 @@ fn main() -> anyhow::Result<()> {
     let engine = HistogramBuilder::new(&client)
         .build(&matrix)
         .context("failed to set up histogram engine")?;
-    let hist = engine.build(&quantised, &ridx).context("histogram build failed")?;
+    let hist = engine
+        .build(&quantised, &ridx)
+        .context("histogram build failed")?;
 
     println!("bin |        grad |  hess");
     for (bin, pair) in hist.iter().enumerate() {

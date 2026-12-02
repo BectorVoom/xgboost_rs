@@ -10,12 +10,12 @@
 //! Note the runtime: without the `cuda` feature these run on wgpu/Vulkan, so
 //! `device=cuda` selects the *GPU code path* rather than a CUDA device.
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, Device, FeatureSelector, GeneralParameters,
     LearningTaskParameters, LinearBoosterParameters, LinearUpdater, Objective, TrainingParameters,
     VerboseEval, Verbosity,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// A matrix wide enough that several features compete, and long enough to span
 /// more than one 4096-entry reduction block — which is the case where the fold
@@ -29,7 +29,13 @@ fn data(rows: usize, cols: usize, sparsity: f32, seed: u64) -> DMatrix {
         ((st.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32) as f32 / u32::MAX as f32
     };
     let x: Vec<f32> = (0..rows * cols)
-        .map(|_| if next() < sparsity { f32::NAN } else { next() * 4.0 - 2.0 })
+        .map(|_| {
+            if next() < sparsity {
+                f32::NAN
+            } else {
+                next() * 4.0 - 2.0
+            }
+        })
         .collect();
     let y: Vec<f32> = (0..rows)
         .map(|r| {
@@ -67,7 +73,7 @@ fn params(device: Device, linear: LinearBoosterParameters, rounds: u32) -> Train
 }
 
 /// The model's weight vector, straight out of the saved model.
-fn weights(booster: &xgboost_rs::Booster) -> Vec<f32> {
+fn weights(booster: &xgboost_cubecl::Booster) -> Vec<f32> {
     let m: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
     m["learner"]["gradient_booster"]["model"]["weights"]
         .as_array()
@@ -111,9 +117,9 @@ fn coord(selector: FeatureSelector) -> LinearBoosterParameters {
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
@@ -121,10 +127,10 @@ fn the_column_reduction_is_bit_identical() {
     if !has_f64() {
         return;
     }
-    use xgboost_rs::data::csc::CscPages;
-    use xgboost_rs::gpu::linear::GpuLinear;
-    use xgboost_rs::linear::coordinate::column_gradient;
-    use xgboost_rs::objective::GradientPair;
+    use xgboost_cubecl::data::csc::CscPages;
+    use xgboost_cubecl::gpu::linear::GpuLinear;
+    use xgboost_cubecl::linear::coordinate::column_gradient;
+    use xgboost_cubecl::objective::GradientPair;
 
     for (rows, cols, sparsity, seed) in [(9000usize, 4usize, 0.0f32, 23u64), (3000, 6, 0.3, 29)] {
         let d = data(rows, cols, sparsity, seed);
@@ -135,12 +141,16 @@ fn the_column_reduction_is_bit_identical() {
         let gpair: Vec<GradientPair> = (0..rows)
             .map(|r| {
                 let g = ((r % 97) as f32 - 48.0) / 7.0;
-                let h = if r % 251 == 0 { -1.0 } else { 1.0 + (r % 13) as f32 / 4.0 };
+                let h = if r % 251 == 0 {
+                    -1.0
+                } else {
+                    1.0 + (r % 13) as f32 / 4.0
+                };
                 GradientPair { grad: g, hess: h }
             })
             .collect();
 
-        let mut gpu = GpuLinear::new(xgboost_rs::gpu::default_client(0), &pages, rows, 1);
+        let mut gpu = GpuLinear::new(xgboost_cubecl::gpu::default_client(0), &pages, rows, 1);
         gpu.upload_gpair(&gpair);
 
         for fidx in 0..cols {
@@ -159,10 +169,10 @@ fn the_column_reduction_is_bit_identical() {
 #[ignore = "diagnostic, not an assertion"]
 fn probe_f32_rounding() {
     use cubecl::prelude::*;
-    use xgboost_rs::gpu::DefaultRuntime;
-    use xgboost_rs::gpu::linear::probe_kernel;
+    use xgboost_cubecl::gpu::DefaultRuntime;
+    use xgboost_cubecl::gpu::linear::probe_kernel;
 
-    let client = xgboost_rs::gpu::default_client(0);
+    let client = xgboost_cubecl::gpu::default_client(0);
     let (h, v, dw, g) = (1.25f32, 0.820_967_7f32, 0.37f32, -7.0f32);
     let out = client.empty(6 * size_of::<f32>());
     let scratch = client.empty(2 * size_of::<f32>());
@@ -185,7 +195,11 @@ fn probe_f32_rounding() {
     println!("cpu   {cpu:>14} {:>12}", cpu.to_bits());
     println!("wide  {wide:>14} {:>12}", wide.to_bits());
     for (i, x) in got.iter().enumerate() {
-        println!("out[{i}] {x:>14} {:>12}  {}", x.to_bits(), if *x == cpu { "== cpu" } else { "" });
+        println!(
+            "out[{i}] {x:>14} {:>12}  {}",
+            x.to_bits(),
+            if *x == cpu { "== cpu" } else { "" }
+        );
     }
 }
 
@@ -196,10 +210,10 @@ fn the_residual_update_is_bit_identical() {
     if !has_f64() {
         return;
     }
-    use xgboost_rs::data::csc::CscPages;
-    use xgboost_rs::gpu::linear::GpuLinear;
-    use xgboost_rs::linear::coordinate::update_residual;
-    use xgboost_rs::objective::GradientPair;
+    use xgboost_cubecl::data::csc::CscPages;
+    use xgboost_cubecl::gpu::linear::GpuLinear;
+    use xgboost_cubecl::linear::coordinate::update_residual;
+    use xgboost_cubecl::objective::GradientPair;
 
     let (rows, cols) = (5000usize, 4usize);
     let d = data(rows, cols, 0.2, 31);
@@ -209,11 +223,15 @@ fn the_residual_update_is_bit_identical() {
     let mut want: Vec<GradientPair> = (0..rows)
         .map(|r| GradientPair {
             grad: ((r % 89) as f32 - 44.0) / 3.0,
-            hess: if r % 311 == 0 { -1.0 } else { 0.5 + (r % 17) as f32 / 8.0 },
+            hess: if r % 311 == 0 {
+                -1.0
+            } else {
+                0.5 + (r % 17) as f32 / 8.0
+            },
         })
         .collect();
 
-    let mut gpu = GpuLinear::new(xgboost_rs::gpu::default_client(0), &pages, rows, 1);
+    let mut gpu = GpuLinear::new(xgboost_cubecl::gpu::default_client(0), &pages, rows, 1);
     gpu.upload_gpair(&want);
 
     // One column at a time, so a difference is attributed to the step that
@@ -227,7 +245,10 @@ fn the_residual_update_is_bit_identical() {
         let mut got = vec![GradientPair::default(); rows];
         gpu.download_gpair(&mut got);
         for (r, (g, w)) in got.iter().zip(&want).enumerate() {
-            let v = col_rows.iter().position(|&x| x as usize == r).map(|k| col_values[k]);
+            let v = col_rows
+                .iter()
+                .position(|&x| x as usize == r)
+                .map(|k| col_values[k]);
             assert_eq!(
                 g.grad.to_bits(),
                 w.grad.to_bits(),
@@ -303,7 +324,12 @@ fn matches_with_several_output_groups() {
     }
     let d = {
         let mut d = data(1200, 5, 0.0, 17);
-        let y: Vec<f32> = d.info().labels.iter().map(|v| (v.abs() as u32 % 3) as f32).collect();
+        let y: Vec<f32> = d
+            .info()
+            .labels
+            .iter()
+            .map(|v| (v.abs() as u32 % 3) as f32)
+            .collect();
         d.set_labels(&y).unwrap();
         d
     };
@@ -335,11 +361,17 @@ fn shotgun_runs_on_the_cpu_and_says_so() {
     let cuda = params(Device::cuda(0), shotgun.clone(), 3);
     let warnings = cuda.booster.warnings();
     assert!(
-        warnings.iter().any(|w| w.contains("shotgun") && w.contains("CPU")),
+        warnings
+            .iter()
+            .any(|w| w.contains("shotgun") && w.contains("CPU")),
         "a device `shotgun` fit must warn that it runs on the CPU, got {warnings:?}"
     );
 
     let (cpu, _) = api::train(&params(Device::Cpu, shotgun, 3), &d, &[]).unwrap();
     let (gpu, _) = api::train(&cuda, &d, &[]).unwrap();
-    assert_eq!(weights(&gpu), weights(&cpu), "it is the same CPU fit either way");
+    assert_eq!(
+        weights(&gpu),
+        weights(&cpu),
+        "it is the same CPU fit either way"
+    );
 }

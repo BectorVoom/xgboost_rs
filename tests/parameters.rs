@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, DartParameters, DartSampleType, Device, EvalMetric,
     GeneralParameters, GrowPolicy, InplacePredictParameters, IterationRange,
     LearningTaskParameters, LinearBoosterParameters, LinearUpdater, MonotoneConstraint, Objective,
@@ -67,7 +67,12 @@ fn gpu_params() -> BoosterParameters {
 fn cpu_and_gpu_configs_differ_only_where_they_should() {
     let cpu = BoosterParameters::default();
     let gpu = BoosterParameters::builder()
-        .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+        .general(
+            GeneralParameters::builder()
+                .device(Device::cuda(0))
+                .build()
+                .unwrap(),
+        )
         .build()
         .unwrap();
 
@@ -82,8 +87,14 @@ fn cpu_and_gpu_configs_differ_only_where_they_should() {
     assert_eq!(differing, vec!["device"]);
 
     // The device does change what actually runs, though.
-    assert_eq!(cpu.resolved_updaters().unwrap(), Some(vec![TreeUpdaterName::GrowQuantileHistMaker]));
-    assert_eq!(gpu.resolved_updaters().unwrap(), Some(vec![TreeUpdaterName::GrowGpuHist]));
+    assert_eq!(
+        cpu.resolved_updaters().unwrap(),
+        Some(vec![TreeUpdaterName::GrowQuantileHistMaker])
+    );
+    assert_eq!(
+        gpu.resolved_updaters().unwrap(),
+        Some(vec![TreeUpdaterName::GrowGpuHist])
+    );
 }
 
 #[test]
@@ -120,7 +131,11 @@ fn full_gpu_config_uses_upstream_names_and_values() {
         ("seed", "7"),
     ]);
     for (key, value) in expected {
-        assert_eq!(config.get(key).map(String::as_str), Some(value), "parameter `{key}`");
+        assert_eq!(
+            config.get(key).map(String::as_str),
+            Some(value),
+            "parameter `{key}`"
+        );
     }
 }
 
@@ -129,7 +144,10 @@ fn every_config_value_is_whitespace_free() {
     // `Learner::SetParam` rejects configuration values containing whitespace.
     for (key, value) in gpu_params().to_config() {
         assert!(!key.chars().any(char::is_whitespace), "key `{key}`");
-        assert!(!value.chars().any(char::is_whitespace), "`{key}` = `{value}`");
+        assert!(
+            !value.chars().any(char::is_whitespace),
+            "`{key}` = `{value}`"
+        );
         assert!(!value.is_empty(), "`{key}` is empty");
     }
 }
@@ -148,7 +166,13 @@ fn parameters_round_trip_through_serde() {
         BoosterParameters::default(),
         gpu_params(),
         BoosterParameters::builder()
-            .dart(DartParameters::builder().sample_type(DartSampleType::Weighted).rate_drop(0.3).build().unwrap())
+            .dart(
+                DartParameters::builder()
+                    .sample_type(DartSampleType::Weighted)
+                    .rate_drop(0.3)
+                    .build()
+                    .unwrap(),
+            )
             .build()
             .unwrap(),
         BoosterParameters::builder()
@@ -172,8 +196,12 @@ fn parameters_round_trip_through_serde() {
 fn objectives_and_metrics_round_trip_through_serde() {
     let objectives = [
         Objective::RegSquaredError,
-        Objective::RegTweedie { tweedie_variance_power: 1.3 },
-        Objective::RegQuantileError { quantile_alpha: vec![0.25, 0.75] },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.3,
+        },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.25, 0.75],
+        },
         Objective::MultiSoftmax { num_class: 4 },
         Objective::RankNdcg(Default::default()),
     ];
@@ -182,8 +210,14 @@ fn objectives_and_metrics_round_trip_through_serde() {
         assert_eq!(serde_json::from_str::<Objective>(&json).unwrap(), objective);
     }
 
-    let metrics =
-        [EvalMetric::Rmse, EvalMetric::Ndcg { top_n: Some(5), minus: true }, EvalMetric::Ams(0.15)];
+    let metrics = [
+        EvalMetric::Rmse,
+        EvalMetric::Ndcg {
+            top_n: Some(5),
+            minus: true,
+        },
+        EvalMetric::Ams(0.15),
+    ];
     for metric in metrics {
         let json = serde_json::to_string(&metric).unwrap();
         assert_eq!(serde_json::from_str::<EvalMetric>(&json).unwrap(), metric);
@@ -216,7 +250,10 @@ fn training_parameters_wrap_the_model_parameters() {
     assert!(matches!(training.booster.booster, BoosterType::Gbtree(_)));
 
     let json = serde_json::to_string(&training).unwrap();
-    assert_eq!(serde_json::from_str::<TrainingParameters>(&json).unwrap(), training);
+    assert_eq!(
+        serde_json::from_str::<TrainingParameters>(&json).unwrap(),
+        training
+    );
 }
 
 #[test]
@@ -244,7 +281,10 @@ fn prediction_parameters_round_trip_through_serde() {
         .build()
         .unwrap();
     let json = serde_json::to_string(&predict).unwrap();
-    assert_eq!(serde_json::from_str::<PredictParameters>(&json).unwrap(), predict);
+    assert_eq!(
+        serde_json::from_str::<PredictParameters>(&json).unwrap(),
+        predict
+    );
 }
 
 #[test]
@@ -277,7 +317,12 @@ fn prediction_config_is_the_json_the_c_api_reads() {
 #[test]
 fn prediction_respects_the_device_it_will_run_on() {
     let gpu = BoosterParameters::builder()
-        .general(GeneralParameters::builder().device(Device::cuda(0)).build().unwrap())
+        .general(
+            GeneralParameters::builder()
+                .device(Device::cuda(0))
+                .build()
+                .unwrap(),
+        )
         .build()
         .unwrap();
     let cpu = BoosterParameters::default();
@@ -302,9 +347,21 @@ fn prediction_respects_the_device_it_will_run_on() {
 
 #[test]
 fn validation_errors_name_the_offending_parameter() {
-    let cases: Vec<(&str, xgboost_rs::Error)> = vec![
-        ("eta", TreeBoosterParameters::builder().eta(-1.0).build().unwrap_err()),
-        ("subsample", TreeBoosterParameters::builder().subsample(0.0).build().unwrap_err()),
+    let cases: Vec<(&str, xgboost_cubecl::Error)> = vec![
+        (
+            "eta",
+            TreeBoosterParameters::builder()
+                .eta(-1.0)
+                .build()
+                .unwrap_err(),
+        ),
+        (
+            "subsample",
+            TreeBoosterParameters::builder()
+                .subsample(0.0)
+                .build()
+                .unwrap_err(),
+        ),
         (
             "num_class",
             LearningTaskParameters::builder()
@@ -324,7 +381,13 @@ fn validation_errors_name_the_offending_parameter() {
                 .resolved_updaters(Device::Cpu)
                 .unwrap_err(),
         ),
-        ("num_boost_round", TrainingParameters::builder().num_boost_round(0).build().unwrap_err()),
+        (
+            "num_boost_round",
+            TrainingParameters::builder()
+                .num_boost_round(0)
+                .build()
+                .unwrap_err(),
+        ),
         (
             "iteration_range",
             PredictParameters::builder()
@@ -340,7 +403,13 @@ fn validation_errors_name_the_offending_parameter() {
                 .build()
                 .unwrap_err(),
         ),
-        ("missing", InplacePredictParameters::builder().missing(f32::NAN).build().unwrap_err()),
+        (
+            "missing",
+            InplacePredictParameters::builder()
+                .missing(f32::NAN)
+                .build()
+                .unwrap_err(),
+        ),
     ];
     for (name, err) in cases {
         let message = err.to_string();

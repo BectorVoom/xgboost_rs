@@ -8,17 +8,15 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
-use xgboost_rs::gpu::ellpack::{DeviceEllpack, EllpackLayout, EllpackMatrix};
-use xgboost_rs::gpu::row_partitioner::{
-    RowPartitioner, SegmentSplit, supports_sparse_layout,
-};
-use xgboost_rs::reference::random_matrix;
+use xgboost_cubecl::gpu::DefaultRuntime as R;
+use xgboost_cubecl::gpu::ellpack::{DeviceEllpack, EllpackLayout, EllpackMatrix};
+use xgboost_cubecl::gpu::row_partitioner::{RowPartitioner, SegmentSplit, supports_sparse_layout};
+use xgboost_cubecl::reference::random_matrix;
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
 fn client() -> ComputeClient<R> {
-    xgboost_rs::gpu::default_client(0)
+    xgboost_cubecl::gpu::default_client(0)
 }
 
 /// Port of `HistGrower::goes_left`, reading the ELLPACK the way the kernel does.
@@ -87,7 +85,10 @@ fn check_with_bits(m: &EllpackMatrix, initial: &[u32], splits: &[SegmentSplit], 
     // launch. See `row_partitioner::supports_sparse_layout`.
     if sparse && !supported {
         assert!(
-            matches!(outcome, Err(xgboost_rs::Error::SparseEllpackUnsupported)),
+            matches!(
+                outcome,
+                Err(xgboost_cubecl::Error::SparseEllpackUnsupported)
+            ),
             "a runtime that cannot lower the sparse search must refuse it, got {}",
             outcome.err().map_or("Ok(..)".to_owned(), |e| e.to_string())
         );
@@ -111,7 +112,14 @@ fn check_with_bits(m: &EllpackMatrix, initial: &[u32], splits: &[SegmentSplit], 
 }
 
 fn numeric(begin: u32, len: u32, fidx: u32, cond: i64, default_left: bool) -> SegmentSplit {
-    SegmentSplit { begin, len, fidx, cond, default_left, cat_bits: Vec::new() }
+    SegmentSplit {
+        begin,
+        len,
+        fidx,
+        cond,
+        default_left,
+        cat_bits: Vec::new(),
+    }
 }
 
 #[test]
@@ -203,7 +211,14 @@ fn categorical_split_tests_the_bit_set() {
     check(
         &m,
         &rows,
-        &[SegmentSplit { begin: 0, len: 20_000, fidx: 1, cond: 0, default_left: true, cat_bits }],
+        &[SegmentSplit {
+            begin: 0,
+            len: 20_000,
+            fidx: 1,
+            cond: 0,
+            default_left: true,
+            cat_bits,
+        }],
     );
 }
 
@@ -224,7 +239,11 @@ fn handles_tiny_segments() {
     check(
         &m,
         &rows,
-        &[numeric(0, 1, 0, 7, false), numeric(1, 2, 1, 7, false), numeric(3, 300, 2, 7, false)],
+        &[
+            numeric(0, 1, 0, 7, false),
+            numeric(1, 2, 1, 7, false),
+            numeric(3, 300, 2, 7, false),
+        ],
     );
 }
 

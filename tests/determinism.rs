@@ -20,13 +20,20 @@ fn model_hash_with(
 ) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_train_bench"))
         .args([
-            "--rows", "20000",
-            "--features", "15",
-            "--rounds", "4",
-            "--sparsity", sparsity,
-            "--subsample", subsample,
-            "--colsample", colsample,
-            "--threads", &threads.to_string(),
+            "--rows",
+            "20000",
+            "--features",
+            "15",
+            "--rounds",
+            "4",
+            "--sparsity",
+            sparsity,
+            "--subsample",
+            subsample,
+            "--colsample",
+            colsample,
+            "--threads",
+            &threads.to_string(),
             "--hash",
         ])
         .args(extra)

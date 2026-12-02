@@ -24,9 +24,9 @@
 //! identical either way: two's-complement addition is associative and
 //! commutative, so the quantised sums are deterministic.
 
+use cubecl::bytes::Bytes;
 use cubecl::features::AtomicUsage;
 use cubecl::ir::{StorageType, Type};
-use cubecl::bytes::Bytes;
 use cubecl::prelude::*;
 use cubecl::server::Handle;
 
@@ -393,7 +393,8 @@ fn hist_cube(
                             let local = global_bin - start_bin;
                             if shared_i64 {
                                 smem64[(local * 2) as usize].fetch_add(u64::cast_from(g.read()));
-                                smem64[(local * 2 + 1) as usize].fetch_add(u64::cast_from(h.read()));
+                                smem64[(local * 2 + 1) as usize]
+                                    .fetch_add(u64::cast_from(h.read()));
                             } else {
                                 atomic_add_i64_as_u32_shared(&smem, local * 4, g.read());
                                 atomic_add_i64_as_u32_shared(&smem, local * 4 + 2, h.read());
@@ -437,7 +438,11 @@ fn hist_cube(
 
                 // IterIdx: entry for (row, fidx) in the ELLPACK matrix.
                 let entry = (row - base_rowid) * row_stride + fidx;
-                let bin = if probe == 2 { fidx_in_set } else { load_bin(gidx, entry, bits) };
+                let bin = if probe == 2 {
+                    fidx_in_set
+                } else {
+                    load_bin(gidx, entry, bits)
+                };
 
                 if dense || bin != null_value {
                     let grad = gpair[(2 * row) as usize];
@@ -449,7 +454,8 @@ fn hist_cube(
                     }
 
                     if probe != 0 {
-                        probe_acc.store(probe_acc.read() + grad + hess + i64::cast_from(global_bin));
+                        probe_acc
+                            .store(probe_acc.read() + grad + hess + i64::cast_from(global_bin));
                     } else if use_shared {
                         let local = global_bin - start_bin;
                         if shared_i64 {
@@ -655,8 +661,8 @@ pub fn hist_atomic_free_kernel<N: Size>(
                     while f.read() < row_stride {
                         let fidx = f.read();
                         hist_add(
-                            gidx, cut_ptrs, dst, pbase, row_begin, fidx, gh, null_value,
-                            dense, compressed, bits,
+                            gidx, cut_ptrs, dst, pbase, row_begin, fidx, gh, null_value, dense,
+                            compressed, bits,
                         );
                         f.store(fidx + LINE_BINS);
                     }
@@ -678,8 +684,8 @@ pub fn hist_atomic_free_kernel<N: Size>(
                         while f.read() < line_end {
                             let fidx = f.read();
                             hist_add(
-                                gidx, cut_ptrs, dst, pbase, row_begin, fidx, gh, null_value,
-                                dense, compressed, bits,
+                                gidx, cut_ptrs, dst, pbase, row_begin, fidx, gh, null_value, dense,
+                                compressed, bits,
                             );
                             f.store(fidx + 1u32);
                         }
@@ -1044,7 +1050,10 @@ const SMEM_MIN_WORDS: usize = 4;
 /// Vulkan devices with `VK_KHR_shader_atomic_int64`).
 pub fn supports_native_i64_atomics<R: Runtime>(client: &ComputeClient<R>) -> bool {
     let ty = StorageType::Atomic(i64::as_type_native_unchecked().elem_type());
-    client.properties().atomic_type_usage(Type::new(ty)).contains(AtomicUsage::Add)
+    client
+        .properties()
+        .atomic_type_usage(Type::new(ty))
+        .contains(AtomicUsage::Add)
 }
 
 /// Whether the runtime supports `u32` atomic adds — the narrower of the two
@@ -1057,7 +1066,10 @@ pub fn supports_native_i64_atomics<R: Runtime>(client: &ComputeClient<R>) -> boo
 /// bit-identical histograms from it.
 pub fn supports_atomic_add_u32<R: Runtime>(client: &ComputeClient<R>) -> bool {
     let ty = StorageType::Atomic(u32::as_type_native_unchecked().elem_type());
-    client.properties().atomic_type_usage(Type::new(ty)).contains(AtomicUsage::Add)
+    client
+        .properties()
+        .atomic_type_usage(Type::new(ty))
+        .contains(AtomicUsage::Add)
 }
 
 /// Where [`HistogramBuilder::build_impl`] finds the bin matrix.
@@ -1072,15 +1084,15 @@ enum Source<'a> {
 /// `DeviceHistogramBuilder::Reset` + `HistKernel`'s constructor.
 ///
 /// ```no_run
-/// # use xgboost_rs::gpu::histogram::HistogramBuilder;
+/// # use xgboost_cubecl::gpu::histogram::HistogramBuilder;
 /// // Whichever backend this build resolved to; see `gpu::DefaultRuntime`.
-/// let client = xgboost_rs::gpu::default_client(0);
-/// # let matrix: xgboost_rs::gpu::ellpack::EllpackMatrix = unimplemented!();
+/// let client = xgboost_cubecl::gpu::default_client(0);
+/// # let matrix: xgboost_cubecl::gpu::ellpack::EllpackMatrix = unimplemented!();
 /// let engine = HistogramBuilder::new(&client)
 ///     .shmem_bytes(48 * 1024)
 ///     .force_global(false)
 ///     .build(&matrix)?;
-/// # Ok::<(), xgboost_rs::Error>(())
+/// # Ok::<(), xgboost_cubecl::Error>(())
 /// ```
 pub struct HistogramBuilder<'a, R: Runtime> {
     client: &'a ComputeClient<R>,
@@ -1156,7 +1168,10 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
     pub fn build(self, matrix: &EllpackMatrix) -> Result<HistogramEngine<R>> {
         let expected = matrix.n_rows * matrix.row_stride;
         if matrix.gidx.len() != expected {
-            return Err(Error::MatrixShape { expected, got: matrix.gidx.len() });
+            return Err(Error::MatrixShape {
+                expected,
+                got: matrix.gidx.len(),
+            });
         }
         self.build_impl(&EllpackShape::of(matrix), Source::Host(matrix))
     }
@@ -1186,7 +1201,9 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
 
     fn build_impl(self, matrix: &EllpackShape, source: Source<'_>) -> Result<HistogramEngine<R>> {
         if matrix.cut_ptrs.len() < 2 {
-            return Err(Error::InvalidCuts { got: matrix.cut_ptrs.len() });
+            return Err(Error::InvalidCuts {
+                got: matrix.cut_ptrs.len(),
+            });
         }
 
         // A runtime with no atomics has no global-memory accumulation path at
@@ -1255,15 +1272,20 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
             .flat_map(|g| [g.start_feature, g.num_features, g.start_bin, g.num_bins])
             .collect();
 
-        let native_i64 =
-            self.native_i64_atomics.unwrap_or_else(|| supports_native_i64_atomics(self.client));
+        let native_i64 = self
+            .native_i64_atomics
+            .unwrap_or_else(|| supports_native_i64_atomics(self.client));
 
         // Cubes per node: the SM count times a residency factor, the
         // occupancy-shaped cap `HistKernel::SetCfg` computes; a fixed fallback
         // where the runtime does not say how many SMs it has.
         let max_blocks_per_group = self.max_blocks_per_group.unwrap_or_else(|| {
             tuning::get_or("hist_cap", {
-                let sms = self.client.properties().hardware.num_streaming_multiprocessors;
+                let sms = self
+                    .client
+                    .properties()
+                    .hardware
+                    .num_streaming_multiprocessors;
                 match sms {
                     Some(n) => n.max(1) * tuning::get_or("hist_bps", DEFAULT_BLOCKS_PER_SM),
                     None => DEFAULT_MAX_BLOCKS_PER_GROUP,
@@ -1288,7 +1310,12 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
 
         let client = self.client.clone();
         let (gidx, cut_ptrs, gidx_len, bits) = match source {
-            Source::Device(ell) => (ell.gidx.clone(), ell.cut_ptrs.clone(), ell.gidx_len, ell.bits),
+            Source::Device(ell) => (
+                ell.gidx.clone(),
+                ell.cut_ptrs.clone(),
+                ell.gidx_len,
+                ell.bits,
+            ),
             Source::Host(matrix) => {
                 let bits = device_bits(&client, matrix);
                 let packed = pack_bins(&matrix.gidx, bits);
@@ -1404,7 +1431,10 @@ impl<R: Runtime> HistogramEngine<R> {
     /// Upload quantised gradient pairs (one per matrix row).
     pub fn upload_gpairs(&self, gpairs: &[GradientPairInt64]) -> Result<DeviceGpairs> {
         if gpairs.len() != self.n_rows {
-            return Err(Error::GpairCount { expected: self.n_rows, got: gpairs.len() });
+            return Err(Error::GpairCount {
+                expected: self.n_rows,
+                got: gpairs.len(),
+            });
         }
         Ok(DeviceGpairs {
             handle: self.client.create_from_slice(bytemuck::cast_slice(gpairs)),
@@ -1422,10 +1452,16 @@ impl<R: Runtime> HistogramEngine<R> {
     /// runtime, 3.9 → 1.75 ms at a million rows.
     pub fn upload_gpairs_owned(&self, gpairs: Vec<GradientPairInt64>) -> Result<DeviceGpairs> {
         if gpairs.len() != self.n_rows {
-            return Err(Error::GpairCount { expected: self.n_rows, got: gpairs.len() });
+            return Err(Error::GpairCount {
+                expected: self.n_rows,
+                got: gpairs.len(),
+            });
         }
         let n = gpairs.len();
-        Ok(DeviceGpairs { handle: self.client.create(Bytes::from_elems(gpairs)), n })
+        Ok(DeviceGpairs {
+            handle: self.client.create(Bytes::from_elems(gpairs)),
+            n,
+        })
     }
 
     /// Upload the row indices of one tree node.
@@ -1445,7 +1481,10 @@ impl<R: Runtime> HistogramEngine<R> {
         // Accumulator: 4 u32 words per bin.
         let hist = self.frontier(self.n_bins * 4);
         self.build_into(gpairs, rows, &hist, self.n_bins, 0);
-        DeviceHistogram { handle: hist, n_bins: self.n_bins }
+        DeviceHistogram {
+            handle: hist,
+            n_bins: self.n_bins,
+        }
     }
 
     /// Accumulate one node's histogram into `dst` at bin offset `slot`.
@@ -1467,7 +1506,11 @@ impl<R: Runtime> HistogramEngine<R> {
             gpairs,
             &rows.handle,
             rows.base + rows.n,
-            &[NodeHistJob { ridx_base: rows.base as u32, n_ridx: rows.n as u32, slot }],
+            &[NodeHistJob {
+                ridx_base: rows.base as u32,
+                n_ridx: rows.n as u32,
+                slot,
+            }],
             dst,
             dst_bins,
         );
@@ -1682,7 +1725,9 @@ impl<R: Runtime> HistogramEngine<R> {
         }
 
         let partial_words = chunked.len() * self.n_bins * 2;
-        let partials = self.client.empty(partial_words * core::mem::size_of::<i64>());
+        let partials = self
+            .client
+            .empty(partial_words * core::mem::size_of::<i64>());
         self.launch_private(gpairs, ridx, ridx_len, &partials, partial_words, &chunked);
         Some(PendingMerge {
             partials,
@@ -1704,10 +1749,16 @@ impl<R: Runtime> HistogramEngine<R> {
             return;
         }
         let n_items = pending.partial_words / (self.n_bins * 2);
-        let node_begin: Vec<u32> =
-            pending.chunked.iter().map(|&(j, _)| pending.job_item_begin[j]).collect();
-        let node_end: Vec<u32> =
-            pending.chunked.iter().map(|&(j, _)| pending.job_item_end[j]).collect();
+        let node_begin: Vec<u32> = pending
+            .chunked
+            .iter()
+            .map(|&(j, _)| pending.job_item_begin[j])
+            .collect();
+        let node_end: Vec<u32> = pending
+            .chunked
+            .iter()
+            .map(|&(j, _)| pending.job_item_end[j])
+            .collect();
         let node_offset: Vec<u32> = pending.chunked.iter().map(|&(_, slot)| slot).collect();
         let d_node_begin = c.create_from_slice(bytemuck::cast_slice(&node_begin));
         let d_node_end = c.create_from_slice(bytemuck::cast_slice(&node_end));
@@ -1810,7 +1861,10 @@ impl<R: Runtime> HistogramEngine<R> {
         built: &DeviceHistogram,
     ) -> Result<DeviceHistogram> {
         if parent.n_bins != built.n_bins {
-            return Err(Error::HistogramLen { parent: parent.n_bins, built: built.n_bins });
+            return Err(Error::HistogramLen {
+                parent: parent.n_bins,
+                built: built.n_bins,
+            });
         }
         // Word views: subtraction runs over interleaved i64 pairs.
         let n_words = parent.n_bins * 2;
@@ -1834,7 +1888,10 @@ impl<R: Runtime> HistogramEngine<R> {
             );
         }
 
-        Ok(DeviceHistogram { handle: out, n_bins: parent.n_bins })
+        Ok(DeviceHistogram {
+            handle: out,
+            n_bins: parent.n_bins,
+        })
     }
 
     /// Subtraction trick within a frontier: slot `out_slot` of `frontier`
@@ -1968,14 +2025,20 @@ impl<R: Runtime> HistogramEngine<R> {
         // The partials, or a one-word dummy and empty item ranges when there
         // are none: one kernel variant either way, the per-node range decides.
         let (partials, partial_words, item_begin, item_end) = match pending {
-            Some(p) => {
-                (p.partials.clone(), p.partial_words, &p.job_item_begin[..], &p.job_item_end[..])
-            }
+            Some(p) => (
+                p.partials.clone(),
+                p.partial_words,
+                &p.job_item_begin[..],
+                &p.job_item_end[..],
+            ),
             None => (self.dummy_i64.clone(), 1, &[][..], &[][..]),
         };
         let zeros = vec![0u32; slots.len()];
-        let (item_begin, item_end) =
-            if pending.is_some() { (item_begin, item_end) } else { (&zeros[..], &zeros[..]) };
+        let (item_begin, item_end) = if pending.is_some() {
+            (item_begin, item_end)
+        } else {
+            (&zeros[..], &zeros[..])
+        };
         let t_begin = tb.push(item_begin);
         let t_end = tb.push(item_end);
         let tables = tb.upload(&self.client);
@@ -2030,7 +2093,10 @@ impl<R: Runtime> HistogramEngine<R> {
         let bytes = self.client.read_one_unchecked(hist.handle.clone());
         let words: &[u32] = bytemuck::cast_slice(&bytes);
         if words.len() != hist.n_bins * 4 {
-            return Err(Error::HistogramBins { expected: hist.n_bins, got: words.len() / 4 });
+            return Err(Error::HistogramBins {
+                expected: hist.n_bins,
+                got: words.len() / 4,
+            });
         }
         Ok(words
             .chunks_exact(4)
@@ -2059,7 +2125,10 @@ impl<R: Runtime> HistogramEngine<R> {
         built: &[GradientPairInt64],
     ) -> Result<Vec<GradientPairInt64>> {
         if parent.len() != built.len() {
-            return Err(Error::HistogramLen { parent: parent.len(), built: built.len() });
+            return Err(Error::HistogramLen {
+                parent: parent.len(),
+                built: built.len(),
+            });
         }
         let parent_dev = DeviceHistogram {
             handle: self.client.create_from_slice(bytemuck::cast_slice(parent)),

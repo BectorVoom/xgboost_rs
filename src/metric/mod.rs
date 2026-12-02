@@ -19,9 +19,9 @@ pub mod multiclass;
 pub mod rank;
 pub mod survival;
 
+use crate::Result;
 use crate::data::MetaInfo;
 use crate::parameters::EvalMetric;
-use crate::Result;
 
 /// A metric evaluated on transformed predictions.
 pub trait Metric {
@@ -82,7 +82,9 @@ pub(crate) fn elementwise_reduce(
             })
             .collect()
     });
-    blocks.iter().fold((0.0, 0.0), |(e, w), (be, bw)| (e + be, w + bw))
+    blocks
+        .iter()
+        .fold((0.0, 0.0), |(e, w), (be, bw)| (e + be, w + bw))
 }
 
 /// Rows per block of [`elementwise_reduce`]'s parallel sum.
@@ -118,7 +120,9 @@ pub fn create_from(metric: &EvalMetric) -> Result<Box<dyn Metric>> {
         Mphe => Box::new(Elementwise::new(Kind::Mphe { slope: 1.0 })),
         Logloss => Box::new(Elementwise::new(Kind::Logloss)),
         Error => Box::new(Elementwise::new(Kind::Error { threshold: 0.5 })),
-        ErrorAt(threshold) => Box::new(Elementwise::new(Kind::Error { threshold: *threshold })),
+        ErrorAt(threshold) => Box::new(Elementwise::new(Kind::Error {
+            threshold: *threshold,
+        })),
         PoissonNegLogLik => Box::new(Elementwise::new(Kind::PoissonNegLogLik)),
         GammaNegLogLik => Box::new(Elementwise::new(Kind::GammaNegLogLik)),
         GammaDeviance => Box::new(Elementwise::new(Kind::GammaDeviance)),
@@ -195,7 +199,11 @@ mod tests {
             "ams@0.15",
         ] {
             let metric = create(name).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(metric.name(), name, "a metric must report the name it was built from");
+            assert_eq!(
+                metric.name(),
+                name,
+                "a metric must report the name it was built from"
+            );
             let score = metric.eval(&preds, &d);
             assert!(score.is_finite(), "{name} scored {score}");
         }
@@ -210,9 +218,13 @@ mod tests {
 
     #[test]
     fn multiclass_and_survival_metrics_construct() {
-        for name in
-            ["merror", "mlogloss", "cox-nloglik", "aft-nloglik", "interval-regression-accuracy"]
-        {
+        for name in [
+            "merror",
+            "mlogloss",
+            "cox-nloglik",
+            "aft-nloglik",
+            "interval-regression-accuracy",
+        ] {
             let metric = create(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(metric.name(), name);
         }

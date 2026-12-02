@@ -53,7 +53,11 @@ pub fn squared_error_gradient_kernel(
     if i < n {
         let p = preds[i as usize];
         let label = labels[i as usize];
-        let base = if weighted { weights[i as usize] } else { 1.0f32.into() };
+        let base = if weighted {
+            weights[i as usize]
+        } else {
+            1.0f32.into()
+        };
         // `if label == 1 { base * spw } else { base }`, as arithmetic the
         // CPU runtime's pipeline lowers: exact, since `x * 1 + y * 0 == x`.
         let one = f32::cast_from(label == 1.0f32);
@@ -143,7 +147,11 @@ pub fn rmse_lanes_kernel(
         let i = first + k * REDUCE_LANES;
         let ok = u32::cast_from(i < n) * live;
         let idx = i * ok + (n - 1u32) * (1u32 - ok);
-        let w = if weighted { f64::cast_from(weights[idx as usize]) } else { 1.0f64.into() };
+        let w = if weighted {
+            f64::cast_from(weights[idx as usize])
+        } else {
+            1.0f64.into()
+        };
         let d = f64::cast_from(labels[idx as usize] - preds[idx as usize]);
         let m = f64::cast_from(ok);
         esum.store(esum.read() + d * d * w * m);
@@ -355,7 +363,11 @@ impl DeviceRound {
             .chunks_exact(2)
             .take(n_blocks as usize)
             .fold((0.0f64, 0.0f64), |(e, w), b| (e + b[0], w + b[1]));
-        if wsum == 0.0 { esum.sqrt() } else { (esum / wsum).sqrt() }
+        if wsum == 0.0 {
+            esum.sqrt()
+        } else {
+            (esum / wsum).sqrt()
+        }
     }
 
     /// Read the predictions back into `host`.

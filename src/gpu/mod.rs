@@ -55,7 +55,12 @@
 // A build with the kernels but no backend has nothing to compile them for.
 // Saying so here beats several hundred lines of "cannot find type
 // `DefaultRuntime`" from every module downstream.
-#[cfg(not(any(feature = "cpu", feature = "vulkan", feature = "metal", feature = "cuda")))]
+#[cfg(not(any(
+    feature = "cpu",
+    feature = "vulkan",
+    feature = "metal",
+    feature = "cuda"
+)))]
 compile_error!(
     "feature `gpu` needs a backend: enable one of `cpu`, `metal`, `vulkan` or \
      `cuda` (the default feature set is `gpu` + `cpu`)"
@@ -67,8 +72,8 @@ pub mod evaluate_splits;
 pub mod grower;
 pub mod histogram;
 pub mod launch;
-pub mod objective;
 pub mod linear;
+pub mod objective;
 pub mod quantiser;
 pub mod row_partitioner;
 pub mod sketch;
@@ -155,7 +160,9 @@ pub fn supports_f64<R: cubecl::prelude::Runtime>(
 ) -> bool {
     use cubecl::ir::{ElemType, FloatKind, StorageType};
     R::name(client) == "cuda"
-        || client.properties().supports_type(StorageType::Scalar(ElemType::Float(FloatKind::F64)))
+        || client
+            .properties()
+            .supports_type(StorageType::Scalar(ElemType::Float(FloatKind::F64)))
 }
 
 /// Turn on CubeCL's on-disk kernel cache, once per process, unless a
@@ -209,7 +216,7 @@ pub fn warm_up(ordinal: usize) {
     #[cfg(feature = "cuda")]
     std::thread::spawn(move || {
         if let Err(e) = tables::cuda_direct::retain_primary(ordinal) {
-            eprintln!("xgboost_rs: device warm-up skipped ({e})");
+            eprintln!("xgboost-cubecl: device warm-up skipped ({e})");
         }
     });
     #[cfg(not(feature = "cuda"))]
@@ -270,14 +277,20 @@ pub struct GradientPairInt64 {
 impl core::ops::Add for GradientPairInt64 {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self { grad: self.grad + rhs.grad, hess: self.hess + rhs.hess }
+        Self {
+            grad: self.grad + rhs.grad,
+            hess: self.hess + rhs.hess,
+        }
     }
 }
 
 impl core::ops::Sub for GradientPairInt64 {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        Self { grad: self.grad - rhs.grad, hess: self.hess - rhs.hess }
+        Self {
+            grad: self.grad - rhs.grad,
+            hess: self.hess - rhs.hess,
+        }
     }
 }
 
@@ -356,7 +369,12 @@ impl<R: Runtime> PhaseLog<R> {
     pub(crate) fn new(client: ComputeClient<R>) -> Self {
         let now = std::time::Instant::now();
         let enabled = std::env::var_os("XGB_PHASES").is_some();
-        Self { client: enabled.then_some(client), last: now, start: now, acc: Vec::new() }
+        Self {
+            client: enabled.then_some(client),
+            last: now,
+            start: now,
+            acc: Vec::new(),
+        }
     }
 
     /// Close the phase that began at the previous mark under `name`.

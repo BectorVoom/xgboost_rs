@@ -33,7 +33,10 @@ pub struct Context {
 
 impl Default for Context {
     fn default() -> Self {
-        Self::new(&GeneralParameters::default(), &LearningTaskParameters::default())
+        Self::new(
+            &GeneralParameters::default(),
+            &LearningTaskParameters::default(),
+        )
     }
 }
 
@@ -96,29 +99,47 @@ mod tests {
 
     #[test]
     fn the_seed_parameter_drives_the_engine() {
-        let learning = LearningTaskParameters { seed: 7, ..Default::default() };
+        let learning = LearningTaskParameters {
+            seed: 7,
+            ..Default::default()
+        };
         let mut a = Context::new(&GeneralParameters::default(), &learning);
         let mut b = Context::new(&GeneralParameters::default(), &learning);
         assert_eq!(a.rng().next_u32(), b.rng().next_u32());
 
-        let other = LearningTaskParameters { seed: 8, ..Default::default() };
+        let other = LearningTaskParameters {
+            seed: 8,
+            ..Default::default()
+        };
         let mut c = Context::new(&GeneralParameters::default(), &other);
         assert_ne!(
-            Context::new(&GeneralParameters::default(), &learning).rng().next_u32(),
+            Context::new(&GeneralParameters::default(), &learning)
+                .rng()
+                .next_u32(),
             c.rng().next_u32()
         );
     }
 
     #[test]
     fn seed_per_iteration_reseeds_only_when_asked() {
-        let learning = LearningTaskParameters { seed: 3, ..Default::default() };
+        let learning = LearningTaskParameters {
+            seed: 3,
+            ..Default::default()
+        };
         let mut fixed = Context::new(&GeneralParameters::default(), &learning);
         let first = fixed.rng().next_u32();
         fixed.seed_for_iteration(1);
-        assert_ne!(fixed.rng().next_u32(), first, "an unseeded engine keeps advancing");
+        assert_ne!(
+            fixed.rng().next_u32(),
+            first,
+            "an unseeded engine keeps advancing"
+        );
 
-        let learning =
-            LearningTaskParameters { seed: 3, seed_per_iteration: true, ..Default::default() };
+        let learning = LearningTaskParameters {
+            seed: 3,
+            seed_per_iteration: true,
+            ..Default::default()
+        };
         let mut per_iter = Context::new(&GeneralParameters::default(), &learning);
         per_iter.seed_for_iteration(1);
         let round_one = per_iter.rng().next_u32();
@@ -127,7 +148,11 @@ mod tests {
         assert_eq!(again.rng().next_u32(), round_one, "round 1 is reproducible");
 
         again.seed_for_iteration(2);
-        assert_ne!(again.rng().next_u32(), round_one, "round 2 differs from round 1");
+        assert_ne!(
+            again.rng().next_u32(),
+            round_one,
+            "round 2 differs from round 1"
+        );
     }
 
     #[test]
@@ -142,7 +167,10 @@ mod tests {
         assert!(normal.logs(Verbosity::Warning));
         assert!(!normal.logs(Verbosity::Info));
 
-        let loud = Context { verbosity: Verbosity::Debug, ..Context::default() };
+        let loud = Context {
+            verbosity: Verbosity::Debug,
+            ..Context::default()
+        };
         assert!(loud.logs(Verbosity::Info));
         assert!(loud.logs(Verbosity::Debug));
     }

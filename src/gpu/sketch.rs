@@ -87,14 +87,22 @@ fn float_key(v: f32) -> u32 {
         if bits == 0x8000_0000u32 {
             bits = 0u32;
         }
-        if (bits & 0x8000_0000u32) != 0u32 { !bits } else { bits | 0x8000_0000u32 }
+        if (bits & 0x8000_0000u32) != 0u32 {
+            !bits
+        } else {
+            bits | 0x8000_0000u32
+        }
     }
 }
 
 /// [`float_key`] inverted, for a key below the sentinel.
 #[cube]
 fn key_float(k: u32) -> f32 {
-    let bits = if (k & 0x8000_0000u32) != 0u32 { k & 0x7FFF_FFFFu32 } else { !k };
+    let bits = if (k & 0x8000_0000u32) != 0u32 {
+        k & 0x7FFF_FFFFu32
+    } else {
+        !k
+    };
     f32::reinterpret(bits)
 }
 
@@ -144,7 +152,11 @@ fn scan_inclusive(s: &mut SharedMemory<u32>, #[comptime] block: u32) {
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block {
         let d = off.read();
-        let add = if UNIT_POS_X >= d { s[t - d as usize] } else { 0u32.into() };
+        let add = if UNIT_POS_X >= d {
+            s[t - d as usize]
+        } else {
+            0u32.into()
+        };
         sync_cube();
         if UNIT_POS_X >= d {
             s[t] += add;
@@ -205,7 +217,11 @@ pub fn radix_scan_kernel(
     let start = RuntimeCell::<u32>::new(0u32);
     while start.read() < len {
         let i = start.read() + t;
-        let v = if i < len { counts[(base + i) as usize] } else { 0u32.into() };
+        let v = if i < len {
+            counts[(base + i) as usize]
+        } else {
+            0u32.into()
+        };
         s[t as usize] = v;
         sync_cube();
         scan_inclusive(&mut s, block);
@@ -574,7 +590,9 @@ impl DeviceValues {
         {
             return true;
         }
-        dmat.row_ptr.windows(2).all(|w| dmat.index[w[0]..w[1]].windows(2).all(|c| c[0] < c[1]))
+        dmat.row_ptr
+            .windows(2)
+            .all(|w| dmat.index[w[0]..w[1]].windows(2).all(|c| c[0] < c[1]))
     }
 
     /// Upload `dmat`'s entries once, for the sketch and the binning to share.
@@ -588,7 +606,12 @@ impl DeviceValues {
             n_entries == n_rows * n_cols && dmat.row_ptr.windows(2).all(|w| w[1] - w[0] == n_cols);
         let value = upload_slice(client, &dmat.value);
         let (row_ptr, index, row_ptr_len, index_len) = if dense_input {
-            (client.create_from_slice(bytemuck::cast_slice(&[0u32])), value.clone(), 1, 1)
+            (
+                client.create_from_slice(bytemuck::cast_slice(&[0u32])),
+                value.clone(),
+                1,
+                1,
+            )
         } else {
             let row_ptr: Vec<u32> = dmat.row_ptr.iter().map(|&p| p as u32).collect();
             let len = row_ptr.len();
@@ -599,7 +622,17 @@ impl DeviceValues {
                 n_entries.max(1),
             )
         };
-        Self { row_ptr, row_ptr_len, index, index_len, value, n_entries, n_rows, n_cols, dense_input }
+        Self {
+            row_ptr,
+            row_ptr_len,
+            index,
+            index_len,
+            value,
+            n_entries,
+            n_rows,
+            n_cols,
+            dense_input,
+        }
     }
 }
 
@@ -743,7 +776,8 @@ pub fn device_cuts<R: Runtime>(
     };
     for f in 0..n_cols {
         let n = counts_host[f] as usize;
-        cuts.cut_values.extend_from_slice(&all[f * width..f * width + n]);
+        cuts.cut_values
+            .extend_from_slice(&all[f * width..f * width + n]);
         cuts.cut_ptrs.push(cuts.cut_values.len() as u32);
     }
     cuts

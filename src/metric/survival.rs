@@ -58,7 +58,10 @@ pub struct AftNegLogLik {
 
 impl Default for AftNegLogLik {
     fn default() -> Self {
-        Self { dist: AftDistribution::Normal, sigma: 1.0 }
+        Self {
+            dist: AftDistribution::Normal,
+            sigma: 1.0,
+        }
     }
 }
 
@@ -156,7 +159,11 @@ mod tests {
     #[test]
     fn every_aft_distribution_scores_finitely() {
         let d = survival(&[1.0, 5.0], &[2.0, f32::INFINITY]);
-        for dist in [AftDistribution::Normal, AftDistribution::Logistic, AftDistribution::Extreme] {
+        for dist in [
+            AftDistribution::Normal,
+            AftDistribution::Logistic,
+            AftDistribution::Extreme,
+        ] {
             let got = AftNegLogLik::new(dist, 1.0).eval(&[0.5, 1.5], &d);
             assert!(got.is_finite(), "{dist}: {got}");
         }

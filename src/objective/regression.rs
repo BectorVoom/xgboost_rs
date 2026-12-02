@@ -146,14 +146,21 @@ const GRADIENT_ROWS: usize = 4096;
 
 impl RegLossObj {
     pub fn new(loss: Loss, scale_pos_weight: f32) -> Self {
-        Self { loss, scale_pos_weight }
+        Self {
+            loss,
+            scale_pos_weight,
+        }
     }
 
     /// Effective weight of row `i`.
     #[inline]
     fn weight(&self, info: &MetaInfo, i: usize, label: f32) -> f32 {
         let w = info.weight(i);
-        if label == 1.0 { w * self.scale_pos_weight } else { w }
+        if label == 1.0 {
+            w * self.scale_pos_weight
+        } else {
+            w
+        }
     }
 }
 
@@ -170,14 +177,20 @@ impl Objective for RegLossObj {
 
     fn device_kind(&self) -> Option<super::DeviceObjective> {
         match self.loss {
-            Loss::SquaredError => {
-                Some(super::DeviceObjective::SquaredError { scale_pos_weight: self.scale_pos_weight })
-            }
+            Loss::SquaredError => Some(super::DeviceObjective::SquaredError {
+                scale_pos_weight: self.scale_pos_weight,
+            }),
             _ => None,
         }
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         use rayon::prelude::*;
         let n_targets = info.n_targets();
         out.clear();
@@ -187,19 +200,21 @@ impl Objective for RegLossObj {
         // 500 000 rows.
         let this = &*self;
         crate::threading::install(|| {
-            out.par_chunks_mut(GRADIENT_ROWS).enumerate().for_each(|(b, block)| {
-                let base = b * GRADIENT_ROWS;
-                for (k, g) in block.iter_mut().enumerate() {
-                    let idx = base + k;
-                    let p = this.loss.pred_transform(preds[idx]);
-                    let label = info.labels[idx];
-                    let w = this.weight(info, idx / n_targets, label);
-                    *g = GradientPair {
-                        grad: this.loss.first_order(p, label) * w,
-                        hess: this.loss.second_order(p, label) * w,
-                    };
-                }
-            });
+            out.par_chunks_mut(GRADIENT_ROWS)
+                .enumerate()
+                .for_each(|(b, block)| {
+                    let base = b * GRADIENT_ROWS;
+                    for (k, g) in block.iter_mut().enumerate() {
+                        let idx = base + k;
+                        let p = this.loss.pred_transform(preds[idx]);
+                        let label = info.labels[idx];
+                        let w = this.weight(info, idx / n_targets, label);
+                        *g = GradientPair {
+                            grad: this.loss.first_order(p, label) * w,
+                            hess: this.loss.second_order(p, label) * w,
+                        };
+                    }
+                });
         });
     }
 
@@ -261,7 +276,13 @@ impl Objective for PseudoHuber {
         "reg:pseudohubererror"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         let slope_sq = self.slope * self.slope;
         out.clear();
@@ -304,7 +325,11 @@ fn smoothing_scale(preds: &[f32], info: &MetaInfo, n_groups: usize, label_col: u
         // `label_col` is the target the residual is measured against: the
         // matching target for MAE, always column 0 for the quantile loss,
         // whose outputs are quantiles of a single target.
-        let col = if label_col == usize::MAX { t.min(n_targets - 1) } else { label_col };
+        let col = if label_col == usize::MAX {
+            t.min(n_targets - 1)
+        } else {
+            label_col
+        };
         let mut acc = 0.0f64;
         for i in 0..info.num_row {
             let r = preds[i * n_groups + t] - info.label(i, col);
@@ -331,7 +356,13 @@ impl Objective for MeanAbsoluteError {
         "reg:absoluteerror"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_groups = self.num_output_group(info);
         let scale = smoothing_scale(preds, info, n_groups, usize::MAX);
         out.clear();
@@ -344,7 +375,10 @@ impl Objective for MeanAbsoluteError {
                 let delta = scale[t];
                 let norm = delta.hypot(residual);
                 let curvature = if norm > 0.0 { delta / norm } else { 1.0 };
-                out[idx] = GradientPair { grad: w * residual * curvature, hess: w * curvature };
+                out[idx] = GradientPair {
+                    grad: w * residual * curvature,
+                    hess: w * curvature,
+                };
             }
         }
     }
@@ -404,7 +438,10 @@ pub struct QuantileRegression {
 impl QuantileRegression {
     pub fn new(alpha: Vec<f32>) -> Result<Self> {
         if alpha.is_empty() {
-            return Err(Error::invalid("quantile_alpha", "at least one value is required"));
+            return Err(Error::invalid(
+                "quantile_alpha",
+                "at least one value is required",
+            ));
         }
         Ok(Self { alpha })
     }
@@ -419,7 +456,13 @@ impl Objective for QuantileRegression {
         self.alpha.len()
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_groups = self.alpha.len();
         let scale = smoothing_scale(preds, info, n_groups, 0);
         out.clear();
@@ -475,8 +518,7 @@ impl Objective for QuantileRegression {
     ) -> Result<Box<dyn crate::metric::Metric>> {
         match spec {
             crate::parameters::EvalMetric::Quantile => Ok(Box::new(
-                crate::metric::elementwise::PinballLoss::quantile()
-                    .with_alpha(self.alpha.clone()),
+                crate::metric::elementwise::PinballLoss::quantile().with_alpha(self.alpha.clone()),
             )),
             other => crate::metric::create_from(other),
         }
@@ -495,7 +537,11 @@ fn soft_plus(x: f32) -> f32 {
 #[inline]
 fn soft_plus_inv(x: f32) -> f32 {
     // log(exp(x) - 1), computed so a small `x` does not lose every digit.
-    if x > 20.0 { x } else { (x.exp() - 1.0).max(f32::MIN_POSITIVE).ln() }
+    if x > 20.0 {
+        x
+    } else {
+        (x.exp() - 1.0).max(f32::MIN_POSITIVE).ln()
+    }
 }
 
 /// `reg:expectileerror` — asymmetric least squares at several expectiles.
@@ -512,7 +558,10 @@ pub struct ExpectileRegression {
 impl ExpectileRegression {
     pub fn new(alpha: Vec<f32>) -> Result<Self> {
         if alpha.is_empty() {
-            return Err(Error::invalid("expectile_alpha", "at least one value is required"));
+            return Err(Error::invalid(
+                "expectile_alpha",
+                "at least one value is required",
+            ));
         }
         Ok(Self { alpha })
     }
@@ -527,7 +576,13 @@ impl Objective for ExpectileRegression {
         self.alpha.len()
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n = self.alpha.len();
         out.clear();
         out.resize(preds.len(), GradientPair::default());
@@ -543,15 +598,24 @@ impl Objective for ExpectileRegression {
                     }
                     if k >= j {
                         let diff = pred - label;
-                        let weight_scale =
-                            if diff >= 0.0 { 1.0 - self.alpha[k] } else { self.alpha[k] };
+                        let weight_scale = if diff >= 0.0 {
+                            1.0 - self.alpha[k]
+                        } else {
+                            self.alpha[k]
+                        };
                         grad_sum += weight_scale * diff * w;
                         hess_sum += weight_scale * w;
                     }
                 }
-                let scale = if j == 0 { 1.0 } else { sigmoid(preds[i * n + j]) };
-                out[i * n + j] =
-                    GradientPair { grad: scale * grad_sum, hess: scale * scale * hess_sum };
+                let scale = if j == 0 {
+                    1.0
+                } else {
+                    sigmoid(preds[i * n + j])
+                };
+                out[i * n + j] = GradientPair {
+                    grad: scale * grad_sum,
+                    hess: scale * scale * hess_sum,
+                };
             }
         }
     }
@@ -590,7 +654,11 @@ impl Objective for ExpectileRegression {
             let (mut g, mut h) = (0.0f64, 0.0f64);
             for i in 0..info.num_row {
                 let diff = mean - info.label(i, 0);
-                let weight_scale = if diff >= 0.0 { 1.0 - self.alpha[j] } else { self.alpha[j] };
+                let weight_scale = if diff >= 0.0 {
+                    1.0 - self.alpha[j]
+                } else {
+                    self.alpha[j]
+                };
                 let w = info.weight(i);
                 g += (weight_scale * diff * w) as f64;
                 h += (weight_scale * w) as f64;
@@ -617,8 +685,7 @@ impl Objective for ExpectileRegression {
     ) -> Result<Box<dyn crate::metric::Metric>> {
         match spec {
             crate::parameters::EvalMetric::Expectile => Ok(Box::new(
-                crate::metric::elementwise::PinballLoss::expectile()
-                    .with_alpha(self.alpha.clone()),
+                crate::metric::elementwise::PinballLoss::expectile().with_alpha(self.alpha.clone()),
             )),
             other => crate::metric::create_from(other),
         }
@@ -636,7 +703,13 @@ impl Objective for GammaRegression {
         "reg:gamma"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         out.clear();
         out.reserve(preds.len());
@@ -644,7 +717,10 @@ impl Objective for GammaRegression {
             let p = preds[idx].exp();
             let y = info.labels[idx];
             let w = info.weight(idx / n_targets);
-            out.push(GradientPair { grad: (1.0 - y / p) * w, hess: (y / p) * w });
+            out.push(GradientPair {
+                grad: (1.0 - y / p) * w,
+                hess: (y / p) * w,
+            });
         }
     }
 
@@ -667,7 +743,12 @@ impl Objective for GammaRegression {
     }
 
     fn validate_data(&self, info: &MetaInfo) -> Result<()> {
-        check_labels(self.name(), info, |y| y > 0.0, "label must be positive for gamma regression")
+        check_labels(
+            self.name(),
+            info,
+            |y| y > 0.0,
+            "label must be positive for gamma regression",
+        )
     }
 }
 
@@ -692,7 +773,13 @@ impl Objective for PoissonRegression {
         "count:poisson"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         out.clear();
         out.reserve(preds.len());
@@ -752,7 +839,13 @@ impl Objective for TweedieRegression {
         "reg:tweedie"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         let rho = self.rho;
         out.clear();
@@ -764,7 +857,10 @@ impl Objective for TweedieRegression {
             let grad = -y * ((1.0 - rho) * p).exp() + ((2.0 - rho) * p).exp();
             let hess =
                 -y * (1.0 - rho) * ((1.0 - rho) * p).exp() + (2.0 - rho) * ((2.0 - rho) * p).exp();
-            out.push(GradientPair { grad: grad * w, hess: hess * w });
+            out.push(GradientPair {
+                grad: grad * w,
+                hess: hess * w,
+            });
         }
     }
 
@@ -837,20 +933,38 @@ mod tests {
     fn squared_error_gradient_is_the_residual() {
         let mut obj = RegLossObj::default();
         let g = gradient(&mut obj, &[1.0, 2.0], &info(&[0.5, 3.0], None));
-        assert_eq!(g, vec![
-            GradientPair { grad: 0.5, hess: 1.0 },
-            GradientPair { grad: -1.0, hess: 1.0 },
-        ]);
+        assert_eq!(
+            g,
+            vec![
+                GradientPair {
+                    grad: 0.5,
+                    hess: 1.0
+                },
+                GradientPair {
+                    grad: -1.0,
+                    hess: 1.0
+                },
+            ]
+        );
     }
 
     #[test]
     fn scale_pos_weight_only_touches_rows_labelled_one() {
         let mut obj = RegLossObj::new(Loss::SquaredError, 3.0);
         let g = gradient(&mut obj, &[0.0, 0.0], &info(&[1.0, 2.0], None));
-        assert_eq!(g, vec![
-            GradientPair { grad: -3.0, hess: 3.0 },
-            GradientPair { grad: -2.0, hess: 1.0 },
-        ]);
+        assert_eq!(
+            g,
+            vec![
+                GradientPair {
+                    grad: -3.0,
+                    hess: 3.0
+                },
+                GradientPair {
+                    grad: -2.0,
+                    hess: 1.0
+                },
+            ]
+        );
     }
 
     #[test]
@@ -868,7 +982,10 @@ mod tests {
         obj.prob_to_margin(&mut margin).unwrap();
         assert!(margin[0].abs() < 1e-6, "logit(0.5) is 0, got {}", margin[0]);
 
-        assert!(obj.prob_to_margin(&mut [1.5]).is_err(), "a probability above 1 is rejected");
+        assert!(
+            obj.prob_to_margin(&mut [1.5]).is_err(),
+            "a probability above 1 is rejected"
+        );
     }
 
     #[test]
@@ -889,16 +1006,29 @@ mod tests {
     fn label_ranges_are_checked_per_objective() {
         assert!(GammaRegression.validate_data(&info(&[0.0], None)).is_err());
         assert!(GammaRegression.validate_data(&info(&[1.0], None)).is_ok());
-        assert!(PoissonRegression::new(0.7).validate_data(&info(&[-1.0], None)).is_err());
         assert!(
-            RegLossObj::new(Loss::SquaredLogError, 1.0).validate_data(&info(&[-2.0], None)).is_err()
+            PoissonRegression::new(0.7)
+                .validate_data(&info(&[-1.0], None))
+                .is_err()
         );
-        assert!(RegLossObj::new(Loss::Logistic, 1.0).validate_data(&info(&[1.5], None)).is_err());
+        assert!(
+            RegLossObj::new(Loss::SquaredLogError, 1.0)
+                .validate_data(&info(&[-2.0], None))
+                .is_err()
+        );
+        assert!(
+            RegLossObj::new(Loss::Logistic, 1.0)
+                .validate_data(&info(&[1.5], None))
+                .is_err()
+        );
     }
 
     #[test]
     fn tweedie_names_its_metric_after_the_variance_power() {
-        assert_eq!(TweedieRegression::new(1.2).default_metric(), "tweedie-nloglik@1.2");
+        assert_eq!(
+            TweedieRegression::new(1.2).default_metric(),
+            "tweedie-nloglik@1.2"
+        );
     }
 
     #[test]
@@ -917,7 +1047,10 @@ mod tests {
         let g = gradient(&mut obj, &[-2.0, -1.0, 1.0, 2.0], &d);
         assert!(g[0].grad < 0.0 && g[1].grad < 0.0);
         assert!(g[2].grad > 0.0 && g[3].grad > 0.0);
-        assert!(g.iter().all(|p| p.hess > 0.0), "the majorisation curvature is positive");
+        assert!(
+            g.iter().all(|p| p.hess > 0.0),
+            "the majorisation curvature is positive"
+        );
     }
 
     #[test]
@@ -928,7 +1061,10 @@ mod tests {
         // The intercept is the label quantile at each alpha, ascending.
         let intercept = obj.init_estimation(&d);
         assert_eq!(intercept.len(), 3);
-        assert!(intercept[0] <= intercept[1] && intercept[1] <= intercept[2], "{intercept:?}");
+        assert!(
+            intercept[0] <= intercept[1] && intercept[1] <= intercept[2],
+            "{intercept:?}"
+        );
 
         // The transform sorts each row so quantiles cannot cross.
         let mut preds = vec![3.0f32, 1.0, 2.0];
@@ -946,7 +1082,10 @@ mod tests {
         let mut high = QuantileRegression::new(vec![0.9]).unwrap();
         let gl: f32 = gradient(&mut low, &preds, &d).iter().map(|p| p.grad).sum();
         let gh: f32 = gradient(&mut high, &preds, &d).iter().map(|p| p.grad).sum();
-        assert!(gl > gh, "a low quantile pushes predictions down harder: {gl} vs {gh}");
+        assert!(
+            gl > gh,
+            "a low quantile pushes predictions down harder: {gl} vs {gh}"
+        );
     }
 
     #[test]

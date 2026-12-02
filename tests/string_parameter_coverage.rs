@@ -17,24 +17,27 @@
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     AftDistribution, BoosterParameters, BoosterType, DartNormalizeType, DartParameters,
     DartSampleType, DefaultDirection, Device, EvalMetric, FeatureSelector, GeneralParameters,
     GrowPolicy, LambdaRankPairMethod, LambdaRankParameters, LearningTaskParameters, LinearUpdater,
     MonotoneConstraint, MultiStrategy, Objective, ProcessType, SamplingMethod, ToConfig,
     TrainingParameters, TreeBoosterParameters, TreeMethod, TreeUpdaterName, VerboseEval, Verbosity,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// Data every objective and metric can be pointed at: positive labels in
 /// `[1, 2]`, a censoring interval, and query groups.
 fn universal_data(rows: usize) -> DMatrix {
     let cols = 3usize;
-    let x: Vec<f32> = (0..rows * cols).map(|i| ((i * 37) % 101) as f32 / 101.0).collect();
+    let x: Vec<f32> = (0..rows * cols)
+        .map(|i| ((i * 37) % 101) as f32 / 101.0)
+        .collect();
     let y: Vec<f32> = (0..rows).map(|r| 1.0 + (r % 2) as f32).collect();
     let mut d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
-    d.set_label_bounds(&y, &y.iter().map(|v| v + 1.0).collect::<Vec<_>>()).unwrap();
+    d.set_label_bounds(&y, &y.iter().map(|v| v + 1.0).collect::<Vec<_>>())
+        .unwrap();
     d.set_group(&vec![4; rows / 4]).unwrap();
     d
 }
@@ -43,7 +46,10 @@ fn training(learning: LearningTaskParameters) -> TrainingParameters {
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(TreeBoosterParameters::default()),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning,
         },
         num_boost_round: 2,
@@ -186,11 +192,16 @@ fn every_process_type_spelling_reaches_the_fit() {
         let config = tree.to_config_map();
         assert_eq!(config["process_type"], process_type.as_str());
 
-        let base = api::train(&training(LearningTaskParameters::default()), &d, &[]).unwrap().0;
+        let base = api::train(&training(LearningTaskParameters::default()), &d, &[])
+            .unwrap()
+            .0;
         let p = TrainingParameters {
             booster: BoosterParameters {
                 booster: BoosterType::Gbtree(tree),
-                general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+                general: GeneralParameters {
+                    verbosity: Verbosity::Silent,
+                    ..Default::default()
+                },
                 learning: LearningTaskParameters::default(),
             },
             num_boost_round: 2,
@@ -200,7 +211,10 @@ fn every_process_type_spelling_reaches_the_fit() {
         let (fitted, _) = api::train_from(&p, &d, &[], Some(&base)).unwrap();
         match process_type {
             ProcessType::Default => {
-                assert!(fitted.num_trees() > base.num_trees(), "`default` must grow trees")
+                assert!(
+                    fitted.num_trees() > base.num_trees(),
+                    "`default` must grow trees"
+                )
             }
             ProcessType::Update => {
                 assert_eq!(fitted.num_trees(), base.num_trees(), "`update` must not")
@@ -251,12 +265,20 @@ fn objective_samples() -> Vec<Objective> {
         Objective::RegLogistic,
         Objective::RegPseudoHuberError { huber_slope: 1.5 },
         Objective::RegAbsoluteError,
-        Objective::RegQuantileError { quantile_alpha: vec![0.25, 0.75] },
-        Objective::RegExpectileError { expectile_alpha: vec![0.3, 0.7] },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.25, 0.75],
+        },
+        Objective::RegExpectileError {
+            expectile_alpha: vec![0.3, 0.7],
+        },
         Objective::RegGamma,
-        Objective::RegTweedie { tweedie_variance_power: 1.4 },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.4,
+        },
         Objective::RegLinear,
-        Objective::CountPoisson { max_delta_step: 0.7 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
         Objective::SurvivalCox,
         Objective::SurvivalAft {
             aft_loss_distribution: AftDistribution::Logistic,
@@ -287,7 +309,11 @@ fn every_objective_pattern_is_covered() {
         samples.len(),
         "two samples share a pattern; every objective shape needs its own"
     );
-    assert_eq!(labelled.len(), 21, "an objective was added or removed; add a sample for it");
+    assert_eq!(
+        labelled.len(),
+        21,
+        "an objective was added or removed; add a sample for it"
+    );
 
     // Binary labels for the classifiers, positive ones for the log-link
     // objectives, which the shared matrix already provides.
@@ -324,7 +350,9 @@ fn every_objective_pattern_is_covered() {
         let config = p.booster.learning.to_config_map();
         let emitted = &config["objective"];
         assert_eq!(
-            Objective::from_str(emitted).map(|o| objective_label(&o)).unwrap(),
+            Objective::from_str(emitted)
+                .map(|o| objective_label(&o))
+                .unwrap(),
             objective_label(&Objective::from_str(emitted).unwrap()),
             "`{label}` emitted `{emitted}`, which does not parse back"
         );
@@ -442,7 +470,9 @@ fn every_eval_metric_pattern_is_covered() {
         let d = if matches!(metric, EvalMetric::MError | EvalMetric::MLogloss) {
             learning.objective = Objective::MultiSoftprob { num_class: 2 };
             let mut multi = universal_data(200);
-            multi.set_labels(&(0..200).map(|r| (r % 2) as f32).collect::<Vec<f32>>()).unwrap();
+            multi
+                .set_labels(&(0..200).map(|r| (r % 2) as f32).collect::<Vec<f32>>())
+                .unwrap();
             multi
         } else {
             d.clone()
@@ -489,7 +519,10 @@ fn every_device_pattern_round_trips() {
     }
     // `gpu` is an alias for `cuda`, so the rendered set is smaller than the
     // spelling set — which is exactly the aliasing being asserted.
-    assert!(seen.contains("cuda"), "the `gpu` alias must render as `cuda`: {seen:?}");
+    assert!(
+        seen.contains("cuda"),
+        "the `gpu` alias must render as `cuda`: {seen:?}"
+    );
 
     for bad in ["", "cuda:", "cuda:-1", "cuda:x", "tpu", "sycl:tpu", "cpu:0"] {
         let err = Device::from_str(bad)

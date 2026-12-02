@@ -54,8 +54,8 @@ use super::evaluator::{InteractionConstraints, SplitEvaluator};
 use super::model::RegTree;
 use super::param::{GradStats, GrowPolicy, RT_EPS, SplitEntry, TrainParam, calc_weight};
 use crate::context::Context;
-use crate::data::gradient_index::{DenseColumn, GHistIndex, dispatch_bins};
 use crate::data::DMatrix;
+use crate::data::gradient_index::{DenseColumn, GHistIndex, dispatch_bins};
 use crate::objective::GradientPair;
 use crate::rng::Mt19937;
 use crate::threading;
@@ -202,12 +202,7 @@ impl ExpandQueue {
     /// Fill `out` with the next expansion batch, retaining its allocation for
     /// the next call. This is one entry for loss-guide and up to 256 entries
     /// from one level for depth-wise growth.
-    fn pop_batch(
-        &mut self,
-        param: &TrainParam,
-        num_leaves: &mut i32,
-        out: &mut Vec<ExpandEntry>,
-    ) {
+    fn pop_batch(&mut self, param: &TrainParam, num_leaves: &mut i32, out: &mut Vec<ExpandEntry>) {
         out.clear();
         match self {
             Self::LossGuide(queue) => {
@@ -351,8 +346,7 @@ impl Partitioner {
 
         let mut n_left = vec![0usize; tasks.len()];
         {
-            let slots: Vec<(usize, &mut usize)> =
-                n_left.iter_mut().enumerate().collect();
+            let slots: Vec<(usize, &mut usize)> = n_left.iter_mut().enumerate().collect();
             let mut by_task: Vec<Option<&mut usize>> = (0..tasks.len()).map(|_| None).collect();
             for (i, v) in slots {
                 by_task[i] = Some(v);
@@ -362,15 +356,16 @@ impl Partitioner {
                 let out = by_task[task_idx].take().expect("each task appears once");
                 work.push((&tasks[task_idx], src, dst, decisions, out));
             }
-            work.into_par_iter().for_each(|(task, src, dst, decisions, out)| {
-                *out = if src.len() >= PARALLEL_PARTITION_MIN {
-                    partition_blocked(src, dst, decisions, task, gi)
-                } else {
-                    let n = partition_block(src, dst, task, gi);
-                    src.copy_from_slice(dst);
-                    n
-                };
-            });
+            work.into_par_iter()
+                .for_each(|(task, src, dst, decisions, out)| {
+                    *out = if src.len() >= PARALLEL_PARTITION_MIN {
+                        partition_blocked(src, dst, decisions, task, gi)
+                    } else {
+                        let n = partition_block(src, dst, task, gi);
+                        src.copy_from_slice(dst);
+                        n
+                    };
+                });
         }
 
         for (i, task) in tasks.iter().enumerate() {
@@ -381,7 +376,6 @@ impl Partitioner {
             self.segments[task.right] = Some((begin + n_left[i], end));
         }
     }
-
 }
 
 /// Blocked partition of one large node: count per block, prefix-sum, scatter.
@@ -415,11 +409,14 @@ fn partition_blocked(
             .par_chunks_mut(BLOCK_ROWS)
             .zip(src.par_chunks(BLOCK_ROWS))
             .map(|(flags, rows)| {
-                flags.iter_mut().zip(rows).fold(0usize, |count, (flag, &rid)| {
-                    let left = goes_left(rid, task, gi);
-                    *flag = u8::from(left);
-                    count + usize::from(left)
-                })
+                flags
+                    .iter_mut()
+                    .zip(rows)
+                    .fold(0usize, |count, (flag, &rid)| {
+                        let left = goes_left(rid, task, gi);
+                        *flag = u8::from(left);
+                        count + usize::from(left)
+                    })
             })
             .collect(),
     };
@@ -482,15 +479,18 @@ where
             .par_chunks_mut(BLOCK_ROWS)
             .zip(rows.par_chunks(BLOCK_ROWS))
             .map(|(flags, rows)| {
-                flags.iter_mut().zip(rows).fold(0usize, |count, (flag, &rid)| {
-                    debug_assert!((rid as usize) < bins.len());
-                    // SAFETY: the column has one bin per matrix row, and row
-                    // ids originate from `0..num_row`.
-                    let bin: u32 = unsafe { (*bins.get_unchecked(rid as usize)).into() };
-                    let left = (bin as i64) <= task.local_cond;
-                    *flag = u8::from(left);
-                    count + usize::from(left)
-                })
+                flags
+                    .iter_mut()
+                    .zip(rows)
+                    .fold(0usize, |count, (flag, &rid)| {
+                        debug_assert!((rid as usize) < bins.len());
+                        // SAFETY: the column has one bin per matrix row, and row
+                        // ids originate from `0..num_row`.
+                        let bin: u32 = unsafe { (*bins.get_unchecked(rid as usize)).into() };
+                        let left = (bin as i64) <= task.local_cond;
+                        *flag = u8::from(left);
+                        count + usize::from(left)
+                    })
             })
             .collect()
     } else {
@@ -498,31 +498,29 @@ where
             .par_chunks_mut(BLOCK_ROWS)
             .zip(rows.par_chunks(BLOCK_ROWS))
             .map(|(flags, rows)| {
-                flags.iter_mut().zip(rows).fold(0usize, |count, (flag, &rid)| {
-                    debug_assert!((rid as usize) < bins.len());
-                    // SAFETY: as above; this branch additionally handles the
-                    // dense missing-value sentinel.
-                    let bin: u32 = unsafe { (*bins.get_unchecked(rid as usize)).into() };
-                    let left = if bin == missing {
-                        task.default_left
-                    } else {
-                        (bin as i64) <= task.local_cond
-                    };
-                    *flag = u8::from(left);
-                    count + usize::from(left)
-                })
+                flags
+                    .iter_mut()
+                    .zip(rows)
+                    .fold(0usize, |count, (flag, &rid)| {
+                        debug_assert!((rid as usize) < bins.len());
+                        // SAFETY: as above; this branch additionally handles the
+                        // dense missing-value sentinel.
+                        let bin: u32 = unsafe { (*bins.get_unchecked(rid as usize)).into() };
+                        let left = if bin == missing {
+                            task.default_left
+                        } else {
+                            (bin as i64) <= task.local_cond
+                        };
+                        *flag = u8::from(left);
+                        count + usize::from(left)
+                    })
             })
             .collect()
     }
 }
 
 /// Serial partition of one node, used by the small-node path.
-fn partition_block(
-    src: &[u32],
-    dst: &mut [u32],
-    task: &SplitTask,
-    gi: &GHistIndex,
-) -> usize {
+fn partition_block(src: &[u32], dst: &mut [u32], task: &SplitTask, gi: &GHistIndex) -> usize {
     let mut l = 0usize;
     let mut r = src.len();
     // Right-hand rows are written from the back and reversed afterwards, which
@@ -576,7 +574,13 @@ struct HistCollection {
 
 impl HistCollection {
     fn new(total_bins: usize, n_targets: usize, max_cached: usize) -> Self {
-        Self { data: Vec::new(), free: Vec::new(), total_bins, n_targets, max_cached }
+        Self {
+            data: Vec::new(),
+            free: Vec::new(),
+            total_bins,
+            n_targets,
+            max_cached,
+        }
     }
 
     /// Slot of one `(node, target)` histogram.
@@ -653,7 +657,10 @@ fn build_dense<T: BinIdx>(
     for &rid in rows {
         let rid = rid as usize;
         debug_assert!(rid < gpair.len());
-        debug_assert!(rid.checked_mul(stride).is_some_and(|base| base + stride <= index.len()));
+        debug_assert!(
+            rid.checked_mul(stride)
+                .is_some_and(|base| base + stride <= index.len())
+        );
 
         // SAFETY: row ids originate as `0..num_row` in `Partitioner`; a dense
         // gradient index stores exactly `stride` bins for every row. Cut
@@ -734,8 +741,9 @@ fn build_dense_feature_groups_typed<T: BinIdx>(
         tasks.push((first_feature, end_feature, begin, group_hist));
     }
 
-    tasks.into_par_iter().for_each(
-        |(first_feature, end_feature, hist_offset, group_hist)| {
+    tasks
+        .into_par_iter()
+        .for_each(|(first_feature, end_feature, hist_offset, group_hist)| {
             let n_blocks = rows.len().div_ceil(BLOCK_ROWS);
             let mut block = first_block;
             while block < n_blocks {
@@ -761,8 +769,7 @@ fn build_dense_feature_groups_typed<T: BinIdx>(
                 }
                 block += block_step;
             }
-        },
-    );
+        });
 }
 
 /// Accumulate one block of sparse rows into `hist`.
@@ -811,7 +818,13 @@ fn build_hist(hist: &mut [GradStats], rows: &[u32], gi: &GHistIndex, gpair: &[Gr
             gpair
         ))
     } else {
-        dispatch_bins!(&gi.index, |v| build_sparse(hist, rows, v, &gi.row_ptr, gpair))
+        dispatch_bins!(&gi.index, |v| build_sparse(
+            hist,
+            rows,
+            v,
+            &gi.row_ptr,
+            gpair
+        ))
     }
 }
 
@@ -993,7 +1006,12 @@ impl<'a> HistGrower<'a> {
             let mut best_splits = Vec::with_capacity(built.len());
             let splits = self.evaluate_splits(&built, &features);
             for ((nid, (split, cat_bits)), depth) in built.iter().zip(splits).zip(depths) {
-                best_splits.push(ExpandEntry { nid: *nid, depth, split, cat_bits });
+                best_splits.push(ExpandEntry {
+                    nid: *nid,
+                    depth,
+                    split,
+                    cat_bits,
+                });
             }
 
             // Parent histograms are dead once both children exist.
@@ -1106,8 +1124,16 @@ impl<'a> HistGrower<'a> {
         }
 
         let features = self.feature_sets(&[0], rng);
-        let (split, cat_bits) = self.evaluate_splits(&[0], &features).pop().unwrap_or_default();
-        ExpandEntry { nid: 0, depth: 0, split, cat_bits }
+        let (split, cat_bits) = self
+            .evaluate_splits(&[0], &features)
+            .pop()
+            .unwrap_or_default();
+        ExpandEntry {
+            nid: 0,
+            depth: 0,
+            split,
+            cat_bits,
+        }
     }
 
     /// The candidate features for each node in an expansion batch, in the same
@@ -1117,7 +1143,10 @@ impl<'a> HistGrower<'a> {
     /// `colsample_bynode < 1` each call advances the random engine, and the
     /// order of those draws is part of what the model is.
     fn feature_sets(&mut self, depths: &[i32], rng: &mut Mt19937) -> Vec<FeatureSet> {
-        depths.iter().map(|&depth| self.column_sampler.feature_set(depth, rng)).collect()
+        depths
+            .iter()
+            .map(|&depth| self.column_sampler.feature_set(depth, rng))
+            .collect()
     }
 
     fn is_child_valid(&self, parent: &ExpandEntry, num_leaves: i32) -> bool {
@@ -1144,7 +1173,9 @@ impl<'a> HistGrower<'a> {
         let nid = candidate.nid;
         let base_weight = self.evaluator.calc_weight(nid, self.param, &parent_sum);
         let left_weight = self.evaluator.calc_weight(nid, self.param, &split.left_sum);
-        let right_weight = self.evaluator.calc_weight(nid, self.param, &split.right_sum);
+        let right_weight = self
+            .evaluator
+            .calc_weight(nid, self.param, &split.right_sum);
         let lr = self.param.learning_rate;
 
         if split.is_cat {
@@ -1179,7 +1210,14 @@ impl<'a> HistGrower<'a> {
 
         let node = tree.nodes[candidate.nid];
         let (left, right) = (node.left as usize, node.right as usize);
-        self.evaluator.add_split(nid, left, right, node.split_index, left_weight, right_weight);
+        self.evaluator.add_split(
+            nid,
+            left,
+            right,
+            node.split_index,
+            left_weight,
+            right_weight,
+        );
 
         if self.snode.len() < tree.num_nodes() {
             self.snode.resize(tree.num_nodes(), NodeEntry::default());
@@ -1242,14 +1280,16 @@ impl<'a> HistGrower<'a> {
             right,
             node.split_index,
             self.evaluator.calc_weight(nid, self.param, &split.left_sum),
-            self.evaluator.calc_weight(nid, self.param, &split.right_sum),
+            self.evaluator
+                .calc_weight(nid, self.param, &split.right_sum),
         );
 
         if self.snode.len() < tree.num_nodes() {
             self.snode.resize(tree.num_nodes(), NodeEntry::default());
         }
         if self.snode_targets.len() < tree.num_nodes() * self.n_targets {
-            self.snode_targets.resize(tree.num_nodes() * self.n_targets, GradStats::default());
+            self.snode_targets
+                .resize(tree.num_nodes() * self.n_targets, GradStats::default());
         }
         for (child, sums) in [(left, &left_sums), (right, &right_sums)] {
             let total = sum_targets(sums);
@@ -1300,7 +1340,10 @@ impl<'a> HistGrower<'a> {
     /// Bin index whose cut value equals the split threshold, or `-1`.
     fn find_split_condition(&self, fidx: u32, split_pt: f32) -> i64 {
         let cuts = &self.gi.cuts;
-        let (lo, hi) = (cuts.cut_ptrs[fidx as usize], cuts.cut_ptrs[fidx as usize + 1]);
+        let (lo, hi) = (
+            cuts.cut_ptrs[fidx as usize],
+            cuts.cut_ptrs[fidx as usize + 1],
+        );
         let mut split_cond: i64 = -1;
         for bound in lo..hi {
             if split_pt == cuts.cut_values[bound as usize] {
@@ -1329,7 +1372,11 @@ impl<'a> HistGrower<'a> {
             let (left, right) = (node.left as usize, node.right as usize);
             // Build the child with the smaller Hessian sum.
             let fewer_right = c.split.right_sum.sum_hess < c.split.left_sum.sum_hess;
-            let (build, subtract) = if fewer_right { (right, left) } else { (left, right) };
+            let (build, subtract) = if fewer_right {
+                (right, left)
+            } else {
+                (left, right)
+            };
             to_build.push(build);
             to_subtract.push((subtract, c.nid, build));
         }
@@ -1349,25 +1396,33 @@ impl<'a> HistGrower<'a> {
             .iter()
             .flat_map(|&(subtract, parent, built)| {
                 (0..n_targets).map(move |t| {
-                    (subtract * n_targets + t, parent * n_targets + t, built * n_targets + t)
+                    (
+                        subtract * n_targets + t,
+                        parent * n_targets + t,
+                        built * n_targets + t,
+                    )
                 })
             })
             .collect();
-        let mut dsts: Vec<Vec<GradStats>> =
-            slots.iter().map(|&(dst, _, _)| std::mem::take(&mut self.hist.data[dst])).collect();
+        let mut dsts: Vec<Vec<GradStats>> = slots
+            .iter()
+            .map(|&(dst, _, _)| std::mem::take(&mut self.hist.data[dst]))
+            .collect();
         {
             let hist = &self.hist;
             dsts.par_iter_mut().enumerate().for_each(|(i, dst)| {
                 let (_, parent, built) = slots[i];
                 let p = &hist.data[parent];
                 let b = &hist.data[built];
-                dst.par_chunks_mut(REDUCE_CHUNK_BINS).enumerate().for_each(|(c, out)| {
-                    let lo = c * REDUCE_CHUNK_BINS;
-                    for (k, o) in out.iter_mut().enumerate() {
-                        o.sum_grad = p[lo + k].sum_grad - b[lo + k].sum_grad;
-                        o.sum_hess = p[lo + k].sum_hess - b[lo + k].sum_hess;
-                    }
-                });
+                dst.par_chunks_mut(REDUCE_CHUNK_BINS)
+                    .enumerate()
+                    .for_each(|(c, out)| {
+                        let lo = c * REDUCE_CHUNK_BINS;
+                        for (k, o) in out.iter_mut().enumerate() {
+                            o.sum_grad = p[lo + k].sum_grad - b[lo + k].sum_grad;
+                            o.sum_hess = p[lo + k].sum_hess - b[lo + k].sum_hess;
+                        }
+                    });
             });
         }
         for (&(dst_slot, _, _), dst) in slots.iter().zip(dsts) {
@@ -1401,12 +1456,7 @@ impl<'a> HistGrower<'a> {
     }
 
     /// Build one target's histogram for every node in `nodes`.
-    fn build_hists_target(
-        &mut self,
-        nodes: &[usize],
-        gpair: &[GradientPair],
-        target: usize,
-    ) {
+    fn build_hists_target(&mut self, nodes: &[usize], gpair: &[GradientPair], target: usize) {
         let total_bins = self.hist.total_bins;
         let lanes: Vec<usize> = nodes
             .iter()
@@ -1426,12 +1476,15 @@ impl<'a> HistGrower<'a> {
             }
         }
 
-        self.lane_buf.resize(lane_owner.len() * total_bins, GradStats::default());
+        self.lane_buf
+            .resize(lane_owner.len() * total_bins, GradStats::default());
         let gi = self.gi;
         let partitioner = &self.partitioner;
         let feature_groups = self.param.grow_policy == GrowPolicy::LossGuide && gi.is_dense;
-        let mut targets: Vec<Vec<GradStats>> =
-            nodes.iter().map(|&nid| std::mem::take(&mut self.hist.data[nid * self.n_targets + target])).collect();
+        let mut targets: Vec<Vec<GradStats>> = nodes
+            .iter()
+            .map(|&nid| std::mem::take(&mut self.hist.data[nid * self.n_targets + target]))
+            .collect();
 
         // Single-lane nodes: zero and accumulate in one pass over the node set.
         //
@@ -1504,18 +1557,22 @@ impl<'a> HistGrower<'a> {
                 .for_each(|(i, dst)| {
                     let start = lane_start[i];
                     let n = lanes[i];
-                    dst.par_chunks_mut(REDUCE_CHUNK_BINS).enumerate().for_each(|(c, out)| {
-                        let lo = c * REDUCE_CHUNK_BINS;
-                        let hi = lo + out.len();
-                        out.copy_from_slice(&lane_buf[start * total_bins + lo..start * total_bins + hi]);
-                        for lane in 1..n {
-                            let base = (start + lane) * total_bins;
-                            for (d, s) in out.iter_mut().zip(&lane_buf[base + lo..base + hi]) {
-                                d.sum_grad += s.sum_grad;
-                                d.sum_hess += s.sum_hess;
+                    dst.par_chunks_mut(REDUCE_CHUNK_BINS)
+                        .enumerate()
+                        .for_each(|(c, out)| {
+                            let lo = c * REDUCE_CHUNK_BINS;
+                            let hi = lo + out.len();
+                            out.copy_from_slice(
+                                &lane_buf[start * total_bins + lo..start * total_bins + hi],
+                            );
+                            for lane in 1..n {
+                                let base = (start + lane) * total_bins;
+                                for (d, s) in out.iter_mut().zip(&lane_buf[base + lo..base + hi]) {
+                                    d.sum_grad += s.sum_grad;
+                                    d.sum_hess += s.sum_hess;
+                                }
                             }
-                        }
-                    });
+                        });
                 });
         }
 
@@ -1640,17 +1697,35 @@ impl<'a> HistGrower<'a> {
             let mut right_sum = GradStats::new(hist[i].sum_grad, hist[i].sum_hess);
             let mut left_sum = GradStats::default();
             left_sum.set_subtract(&parent.stats, &right_sum);
-            let gain = self.evaluator.calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
+            let gain = self
+                .evaluator
+                .calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
             if gain.is_finite() {
-                best.update_cat(gain - parent.root_gain, fidx, split_pt, true, left_sum, right_sum);
+                best.update_cat(
+                    gain - parent.root_gain,
+                    fidx,
+                    split_pt,
+                    true,
+                    left_sum,
+                    right_sum,
+                );
             }
 
             // Missing on the right: grouped with the chosen category.
             right_sum.add_stats(&missing);
             left_sum.set_subtract(&parent.stats, &right_sum);
-            let gain = self.evaluator.calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
+            let gain = self
+                .evaluator
+                .calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
             if gain.is_finite() {
-                best.update_cat(gain - parent.root_gain, fidx, split_pt, false, left_sum, right_sum);
+                best.update_cat(
+                    gain - parent.root_gain,
+                    fidx,
+                    split_pt,
+                    false,
+                    left_sum,
+                    right_sum,
+                );
             }
         }
 
@@ -1704,7 +1779,11 @@ impl<'a> HistGrower<'a> {
             let mut left_sum = GradStats::default();
             let mut right_sum = GradStats::default();
             for step in 0..n_bins - 1 {
-                let j = if forward { step } else { n_bins_feature - 1 - step };
+                let j = if forward {
+                    step
+                } else {
+                    n_bins_feature - 1 - step
+                };
                 let cell = hist[f_begin + sorted_idx[j]];
                 if forward {
                     // Scanning up the order, the accumulated head goes right
@@ -1715,8 +1794,9 @@ impl<'a> HistGrower<'a> {
                     left_sum.add(cell.sum_grad, cell.sum_hess);
                     right_sum.set_subtract(&parent.stats, &left_sum);
                 }
-                let gain =
-                    self.evaluator.calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
+                let gain = self
+                    .evaluator
+                    .calc_split_gain(nid, fidx, self.param, &left_sum, &right_sum);
                 if gain.is_finite()
                     && best.update_cat(
                         gain - parent.root_gain,
@@ -1730,8 +1810,11 @@ impl<'a> HistGrower<'a> {
                     // Forward: the first `step + 1` of the order go right.
                     // Backward: everything from `n_bins_feature - 1 - step`
                     // upwards is the left side, so the right side is the head.
-                    best_partition =
-                        Some(if forward { step + 1 } else { n_bins_feature - 1 - step });
+                    best_partition = Some(if forward {
+                        step + 1
+                    } else {
+                        n_bins_feature - 1 - step
+                    });
                 }
             }
         }
@@ -1756,7 +1839,10 @@ impl<'a> HistGrower<'a> {
     /// Every target contributes its own regularised gain at its own weight;
     /// the split itself is shared, which is the whole point of a vector leaf.
     fn multi_gain(&self, nid: usize, stats: &[GradStats]) -> f32 {
-        stats.iter().map(|s| self.evaluator.calc_gain(nid, self.param, s)).sum()
+        stats
+            .iter()
+            .map(|s| self.evaluator.calc_gain(nid, self.param, s))
+            .sum()
     }
 
     /// `CalcSplitGain` for vector leaves: the summed per-target gain, rejected
@@ -1779,7 +1865,10 @@ impl<'a> HistGrower<'a> {
         let mean_right = GradStats::new(0.0, right_hess);
         // Reuse the scalar validity rule, which is what upstream does with the
         // averaged hessians.
-        if !self.evaluator.calc_split_gain(nid, fidx, self.param, &mean_left, &mean_right).is_finite()
+        if !self
+            .evaluator
+            .calc_split_gain(nid, fidx, self.param, &mean_left, &mean_right)
+            .is_finite()
         {
             return f32::NEG_INFINITY;
         }
@@ -1872,11 +1961,7 @@ impl<'a> HistGrower<'a> {
     /// [`SplitEntry`] is copied by the thousand and a per-target vector cannot
     /// ride along. Rebuilding them here costs one pass over one feature's bins
     /// per applied split, against a full scan per candidate during the search.
-    fn multi_child_sums(
-        &self,
-        nid: usize,
-        split: &SplitEntry,
-    ) -> (Vec<GradStats>, Vec<GradStats>) {
+    fn multi_child_sums(&self, nid: usize, split: &SplitEntry) -> (Vec<GradStats>, Vec<GradStats>) {
         let cuts = &self.gi.cuts;
         let f = split.split_index() as usize;
         let (ibegin, iend) = (cuts.cut_ptrs[f] as usize, cuts.cut_ptrs[f + 1] as usize);
@@ -1933,7 +2018,9 @@ impl<'a> HistGrower<'a> {
             left_sum.add(hist[i].sum_grad, hist[i].sum_hess);
             let mut right_sum = GradStats::default();
             right_sum.set_subtract(&parent.stats, &left_sum);
-            let gain = self.evaluator.calc_split_gain(nid, fidx, p, &left_sum, &right_sum);
+            let gain = self
+                .evaluator
+                .calc_split_gain(nid, fidx, p, &left_sum, &right_sum);
             if gain.is_finite() {
                 best.update(
                     gain - parent.root_gain,
@@ -1969,7 +2056,9 @@ impl<'a> HistGrower<'a> {
             left_sum.add(hist[i].sum_grad, hist[i].sum_hess);
             let mut right_sum = GradStats::default();
             right_sum.set_subtract(&parent.stats, &left_sum);
-            let gain = self.evaluator.calc_split_gain(nid, fidx, p, &right_sum, &left_sum);
+            let gain = self
+                .evaluator
+                .calc_split_gain(nid, fidx, p, &right_sum, &left_sum);
             if gain.is_finite() {
                 let split_pt = cuts.backward_split_point(f, i);
                 best.update(
@@ -1998,7 +2087,11 @@ mod tests {
         let d = DMatrix::from_dense(&x, n, 1, f32::NAN).unwrap();
         let gpair = (0..n)
             .map(|i| {
-                let g = if (i as f32 / n as f32) < 0.5 { -1.0 } else { 1.0 };
+                let g = if (i as f32 / n as f32) < 0.5 {
+                    -1.0
+                } else {
+                    1.0
+                };
                 GradientPair { grad: g, hess: 1.0 }
             })
             .collect();
@@ -2018,7 +2111,11 @@ mod tests {
         let n = PARALLEL_PARTITION_MIN + 17;
         let values: Vec<f32> = (0..n)
             .map(|i| {
-                if i % 7 == 0 { f32::NAN } else { ((i * 37) % 101) as f32 / 101.0 }
+                if i % 7 == 0 {
+                    f32::NAN
+                } else {
+                    ((i * 37) % 101) as f32 / 101.0
+                }
             })
             .collect();
         let d = DMatrix::from_dense(&values, n, 1, f32::NAN).unwrap();
@@ -2042,8 +2139,13 @@ mod tests {
         let mut blocked_src: Vec<u32> = (0..n as u32).rev().collect();
         let mut blocked_dst = vec![0; n];
         let mut decisions = vec![0; n];
-        let blocked_left =
-            partition_blocked(&mut blocked_src, &mut blocked_dst, &mut decisions, &task, &gi);
+        let blocked_left = partition_blocked(
+            &mut blocked_src,
+            &mut blocked_dst,
+            &mut decisions,
+            &task,
+            &gi,
+        );
 
         assert_eq!(blocked_left, serial_left);
         assert_eq!(blocked_src, serial_src);
@@ -2052,23 +2154,37 @@ mod tests {
     #[test]
     fn finds_the_obvious_split_and_signs_the_leaves() {
         let (d, gpair) = step_data(64);
-        let param =
-            TrainParam { max_depth: 1, learning_rate: 1.0, max_bin: 32, ..Default::default() };
+        let param = TrainParam {
+            max_depth: 1,
+            learning_rate: 1.0,
+            max_bin: 32,
+            ..Default::default()
+        };
         let tree = grow(&d, &gpair, &param);
 
         assert_eq!(tree.num_nodes(), 3, "one split expected");
         assert_eq!(tree.nodes[0].split_index, 0);
-        assert!(tree.nodes[0].value > 0.45 && tree.nodes[0].value <= 0.55, "split near 0.5");
+        assert!(
+            tree.nodes[0].value > 0.45 && tree.nodes[0].value <= 0.55,
+            "split near 0.5"
+        );
         // Leaf weight is -G/(H+lambda): negative gradients give a positive leaf.
-        assert!(tree.nodes[1].value > 0.0, "left leaf takes the negative gradients");
+        assert!(
+            tree.nodes[1].value > 0.0,
+            "left leaf takes the negative gradients"
+        );
         assert!(tree.nodes[2].value < 0.0);
     }
 
     #[test]
     fn max_leaves_one_leaves_a_stump() {
         let (d, gpair) = step_data(64);
-        let param =
-            TrainParam { max_depth: 1, max_leaves: 1, max_bin: 32, ..Default::default() };
+        let param = TrainParam {
+            max_depth: 1,
+            max_leaves: 1,
+            max_bin: 32,
+            ..Default::default()
+        };
         assert_eq!(grow(&d, &gpair, &param).num_nodes(), 1);
     }
 
@@ -2076,23 +2192,38 @@ mod tests {
     fn min_child_weight_blocks_tiny_children() {
         let (d, gpair) = step_data(64);
         // Every child would need 1000 hessian; only 64 rows exist.
-        let param = TrainParam { min_child_weight: 1000.0, max_bin: 32, ..Default::default() };
+        let param = TrainParam {
+            min_child_weight: 1000.0,
+            max_bin: 32,
+            ..Default::default()
+        };
         assert_eq!(grow(&d, &gpair, &param).num_nodes(), 1);
     }
 
     fn expand_entry(nid: usize, depth: i32, loss_chg: f32) -> ExpandEntry {
-        let child = GradStats { sum_hess: 1.0, ..Default::default() };
+        let child = GradStats {
+            sum_hess: 1.0,
+            ..Default::default()
+        };
         ExpandEntry {
             nid,
             depth,
-            split: SplitEntry { loss_chg, left_sum: child, right_sum: child, ..Default::default() },
+            split: SplitEntry {
+                loss_chg,
+                left_sum: child,
+                right_sum: child,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
 
     #[test]
     fn depthwise_queue_preserves_node_order_and_level_batches() {
-        let param = TrainParam { grow_policy: GrowPolicy::DepthWise, ..Default::default() };
+        let param = TrainParam {
+            grow_policy: GrowPolicy::DepthWise,
+            ..Default::default()
+        };
         let mut queue = ExpandQueue::new(param.grow_policy);
         for entry in [
             expand_entry(1, 1, 1.0),
@@ -2105,14 +2236,20 @@ mod tests {
         let mut num_leaves = 1;
         let mut batch = Vec::new();
         queue.pop_batch(&param, &mut num_leaves, &mut batch);
-        assert_eq!(batch.iter().map(|entry| entry.nid).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(
+            batch.iter().map(|entry| entry.nid).collect::<Vec<_>>(),
+            [1, 2]
+        );
         queue.pop_batch(&param, &mut num_leaves, &mut batch);
         assert_eq!(batch.iter().map(|entry| entry.nid).collect::<Vec<_>>(), [3]);
     }
 
     #[test]
     fn lossguide_queue_prioritises_gain_then_smaller_node_id() {
-        let param = TrainParam { grow_policy: GrowPolicy::LossGuide, ..Default::default() };
+        let param = TrainParam {
+            grow_policy: GrowPolicy::LossGuide,
+            ..Default::default()
+        };
         let mut queue = ExpandQueue::new(param.grow_policy);
         for entry in [
             expand_entry(1, 1, 1.0),
@@ -2135,7 +2272,11 @@ mod tests {
     #[test]
     fn partitioning_is_stable_and_covers_every_row() {
         let (d, gpair) = step_data(64);
-        let param = TrainParam { max_depth: 3, max_bin: 32, ..Default::default() };
+        let param = TrainParam {
+            max_depth: 3,
+            max_bin: 32,
+            ..Default::default()
+        };
         let cuts = build_cuts(&d, param.max_bin).unwrap();
         let gi = build_gradient_index(&d, &cuts).unwrap();
         let mut tree = RegTree::new(1);
@@ -2150,7 +2291,10 @@ mod tests {
         for nid in 0..tree.num_nodes() {
             if tree.nodes[nid].is_leaf() {
                 let rows = grower.partitioner.rows(nid);
-                assert!(rows.windows(2).all(|w| w[0] < w[1]), "node {nid} lost row order");
+                assert!(
+                    rows.windows(2).all(|w| w[0] < w[1]),
+                    "node {nid} lost row order"
+                );
             }
         }
     }
@@ -2160,7 +2304,11 @@ mod tests {
     fn parallel_and_serial_partitioning_agree() {
         let n = PARALLEL_PARTITION_MIN * 2;
         let (d, gpair) = step_data(n);
-        let param = TrainParam { max_depth: 4, max_bin: 64, ..Default::default() };
+        let param = TrainParam {
+            max_depth: 4,
+            max_bin: 64,
+            ..Default::default()
+        };
         let cuts = build_cuts(&d, param.max_bin).unwrap();
         let gi = build_gradient_index(&d, &cuts).unwrap();
 
@@ -2170,7 +2318,10 @@ mod tests {
         for nid in 0..tree.num_nodes() {
             if tree.nodes[nid].is_leaf() {
                 let rows = grower.partitioner.rows(nid);
-                assert!(rows.windows(2).all(|w| w[0] < w[1]), "node {nid} lost row order");
+                assert!(
+                    rows.windows(2).all(|w| w[0] < w[1]),
+                    "node {nid} lost row order"
+                );
             }
         }
     }
@@ -2184,7 +2335,11 @@ mod tests {
             let x: Vec<f32> = (0..rows * cols)
                 .map(|i| {
                     let v = ((i * 37) % 101) as f32 / 101.0;
-                    if sparsity > 0.0 && (i * 7919) % 5 == 0 { f32::NAN } else { v }
+                    if sparsity > 0.0 && (i * 7919) % 5 == 0 {
+                        f32::NAN
+                    } else {
+                        v
+                    }
                 })
                 .collect();
             let d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
@@ -2193,7 +2348,10 @@ mod tests {
             let total = gi.total_bins();
             for r in 0..rows {
                 for bin in gi.row_global_bins(r) {
-                    assert!((bin as usize) < total, "row {r} produced bin {bin} of {total}");
+                    assert!(
+                        (bin as usize) < total,
+                        "row {r} produced bin {bin} of {total}"
+                    );
                 }
             }
         }

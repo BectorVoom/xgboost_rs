@@ -91,7 +91,10 @@ pub fn refresh(
                 tree.set_leaf(nid, weight * param.learning_rate);
             }
         } else {
-            let (l, r) = (tree.nodes[nid].left as usize, tree.nodes[nid].right as usize);
+            let (l, r) = (
+                tree.nodes[nid].left as usize,
+                tree.nodes[nid].right as usize,
+            );
             tree.stats[nid].loss_chg = gain(&stats[l]) + gain(&stats[r]) - gain(&s);
         }
     }
@@ -120,13 +123,20 @@ mod tests {
         (0..n)
             .map(|i| {
                 let left = (i as f32 / n as f32) < 0.5;
-                GradientPair { grad: if left { -1.0 } else { 1.0 }, hess: 1.0 }
+                GradientPair {
+                    grad: if left { -1.0 } else { 1.0 },
+                    hess: 1.0,
+                }
             })
             .collect()
     }
 
     fn param() -> TrainParam {
-        TrainParam { reg_lambda: 0.0, learning_rate: 1.0, ..Default::default() }
+        TrainParam {
+            reg_lambda: 0.0,
+            learning_rate: 1.0,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -135,7 +145,11 @@ mod tests {
         let mut t = stump();
         refresh(&mut t, &data(n), &gradients(n), &p, true);
         // -G/H per side: 50 rows of -1 gradient on the left, +1 on the right.
-        assert!((t.nodes[1].value - 1.0).abs() < 1e-5, "{}", t.nodes[1].value);
+        assert!(
+            (t.nodes[1].value - 1.0).abs() < 1e-5,
+            "{}",
+            t.nodes[1].value
+        );
         assert!((t.nodes[2].value + 1.0).abs() < 1e-5);
         assert_eq!(t.stats[0].sum_hess, 100.0);
         assert_eq!(t.stats[1].sum_hess, 50.0);
@@ -144,7 +158,13 @@ mod tests {
 
     #[test]
     fn the_learning_rate_scales_the_refreshed_leaf() {
-        let (n, p) = (100, TrainParam { learning_rate: 0.5, ..param() });
+        let (n, p) = (
+            100,
+            TrainParam {
+                learning_rate: 0.5,
+                ..param()
+            },
+        );
         let mut t = stump();
         refresh(&mut t, &data(n), &gradients(n), &p, true);
         assert!((t.nodes[1].value - 0.5).abs() < 1e-5);
@@ -158,7 +178,14 @@ mod tests {
         refresh(&mut t, &data(n), &gradients(n), &p, false);
         let after: Vec<f32> = t.nodes.iter().map(|node| node.value).collect();
         assert_eq!(before, after, "leaf values must not move");
-        assert_ne!(t.stats[0], NodeStat { loss_chg: 0.0, sum_hess: 4.0, base_weight: 0.0 });
+        assert_ne!(
+            t.stats[0],
+            NodeStat {
+                loss_chg: 0.0,
+                sum_hess: 4.0,
+                base_weight: 0.0
+            }
+        );
         assert_eq!(t.stats[0].sum_hess, 100.0, "statistics still refresh");
     }
 
@@ -168,7 +195,11 @@ mod tests {
         let mut t = stump();
         refresh(&mut t, &data(n), &gradients(n), &p, true);
         // gain(left) + gain(right) - gain(root) = 50 + 50 - 0.
-        assert!((t.stats[0].loss_chg - 100.0).abs() < 1e-3, "{}", t.stats[0].loss_chg);
+        assert!(
+            (t.stats[0].loss_chg - 100.0).abs() < 1e-3,
+            "{}",
+            t.stats[0].loss_chg
+        );
         assert_eq!(t.stats[1].loss_chg, 0.0, "a leaf has no split to score");
     }
 
@@ -177,7 +208,13 @@ mod tests {
         let mut t = stump();
         t.nodes[0].default_left = true;
         let d = DMatrix::from_dense(&[f32::NAN, f32::NAN], 2, 1, f32::NAN).unwrap();
-        let gpair = vec![GradientPair { grad: -1.0, hess: 1.0 }; 2];
+        let gpair = vec![
+            GradientPair {
+                grad: -1.0,
+                hess: 1.0
+            };
+            2
+        ];
         refresh(&mut t, &d, &gpair, &param(), true);
         assert_eq!(t.stats[1].sum_hess, 2.0, "both rows went left");
         assert_eq!(t.stats[2].sum_hess, 0.0);
@@ -187,9 +224,21 @@ mod tests {
     fn the_result_does_not_depend_on_the_block_split() {
         let p = param();
         let mut small = stump();
-        refresh(&mut small, &data(BLOCK_ROWS / 2), &gradients(BLOCK_ROWS / 2), &p, true);
+        refresh(
+            &mut small,
+            &data(BLOCK_ROWS / 2),
+            &gradients(BLOCK_ROWS / 2),
+            &p,
+            true,
+        );
         let mut big = stump();
-        refresh(&mut big, &data(BLOCK_ROWS * 3), &gradients(BLOCK_ROWS * 3), &p, true);
+        refresh(
+            &mut big,
+            &data(BLOCK_ROWS * 3),
+            &gradients(BLOCK_ROWS * 3),
+            &p,
+            true,
+        );
         // Same shape of data, different block counts: the leaf values agree.
         assert!((small.nodes[1].value - big.nodes[1].value).abs() < 1e-5);
     }

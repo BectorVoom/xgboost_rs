@@ -75,7 +75,11 @@ fn threshold_l1(sum_grad: f64, alpha: f32) -> f64 {
     if sum_grad > a {
         sum_grad - a
     } else {
-        if sum_grad < -a { sum_grad + a } else { 0.0f64.into() }
+        if sum_grad < -a {
+            sum_grad + a
+        } else {
+            0.0f64.into()
+        }
     }
 }
 
@@ -152,7 +156,10 @@ fn calc_gain_given_weight(
             -(2.0f32 * gf * w + (hf + lambda) * w * w + 2.0f32 * alpha * aw)
         } else {
             let num = threshold_l1(g, alpha);
-            narrowed_div(f32::cast_from(num * num), f32::cast_from(h + f64::cast_from(lambda)))
+            narrowed_div(
+                f32::cast_from(num * num),
+                f32::cast_from(h + f64::cast_from(lambda)),
+            )
         }
     } else {
         0.0f32.into()
@@ -248,24 +255,44 @@ fn split_gain(
     if valid {
         if has_constraint || has_mds {
             let wl = child_weight(
-                lg, lh, lower, upper, lambda, alpha, max_delta_step, has_constraint, has_mds,
+                lg,
+                lh,
+                lower,
+                upper,
+                lambda,
+                alpha,
+                max_delta_step,
+                has_constraint,
+                has_mds,
             );
             let wr = child_weight(
-                rg, rh, lower, upper, lambda, alpha, max_delta_step, has_constraint, has_mds,
+                rg,
+                rh,
+                lower,
+                upper,
+                lambda,
+                alpha,
+                max_delta_step,
+                has_constraint,
+                has_mds,
             );
             let monotone_ok = if has_constraint {
-                (monotone == 0i32)
-                    || (monotone > 0i32 && wl <= wr)
-                    || (monotone < 0i32 && wl >= wr)
+                (monotone == 0i32) || (monotone > 0i32 && wl <= wr) || (monotone < 0i32 && wl >= wr)
             } else {
                 true.into()
             };
             if monotone_ok {
-                let gain = calc_gain_given_weight(
-                    lg, lh, wl, lambda, alpha, has_mds, has_constraint,
-                ) + calc_gain_given_weight(
-                    rg, rh, wr, lambda, alpha, has_mds, has_constraint,
-                );
+                let gain =
+                    calc_gain_given_weight(lg, lh, wl, lambda, alpha, has_mds, has_constraint)
+                        + calc_gain_given_weight(
+                            rg,
+                            rh,
+                            wr,
+                            lambda,
+                            alpha,
+                            has_mds,
+                            has_constraint,
+                        );
                 gain - parent_gain
             } else {
                 0.0f32.into()
@@ -292,7 +319,10 @@ fn split_gain(
 #[cube]
 fn closed_form_gain(g: f64, h: f64, lambda: f32, alpha: f32) -> f32 {
     let num = threshold_l1(g, alpha);
-    narrowed_div(f32::cast_from(num * num), f32::cast_from(h + f64::cast_from(lambda)))
+    narrowed_div(
+        f32::cast_from(num * num),
+        f32::cast_from(h + f64::cast_from(lambda)),
+    )
 }
 
 /// Inclusive prefix scan of one tile of bins, in shared memory.
@@ -305,8 +335,16 @@ fn scan_tile(s_scan: &mut SharedMemory<i64>, #[comptime] block: usize) {
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block as u32 {
         let d = off.read();
-        let ag = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize] } else { 0i64.into() };
-        let ah = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize + 1] } else { 0i64.into() };
+        let ag = if UNIT_POS_X >= d {
+            s_scan[(t - d as usize) * 2usize]
+        } else {
+            0i64.into()
+        };
+        let ah = if UNIT_POS_X >= d {
+            s_scan[(t - d as usize) * 2usize + 1]
+        } else {
+            0i64.into()
+        };
         sync_cube();
         if UNIT_POS_X >= d {
             s_scan[t * 2usize] += ag;
@@ -437,7 +475,11 @@ pub fn evaluate_feature_kernel(
     // running sum through shared memory. Otherwise one *unit* owns the whole
     // pair and walks its bins serially, and the launch is elementwise. See the
     // module docs for why the second shape exists.
-    let raw_cand = if coop { CUBE_POS_X * n_features + CUBE_POS_Y } else { ABSOLUTE_POS as u32 };
+    let raw_cand = if coop {
+        CUBE_POS_X * n_features + CUBE_POS_Y
+    } else {
+        ABSOLUTE_POS as u32
+    };
     // An elementwise grid overprovisions and a cooperative one is exact, so
     // only the second shape needs a bound. A dead unit is folded onto candidate
     // 0 rather than branched away, so that every index below stays in range;
@@ -447,8 +489,16 @@ pub fn evaluate_feature_kernel(
     let cand = cand_ix as usize;
     // The cooperative grid already carries the two coordinates on its axes;
     // only the flattened one has to divide them back out.
-    let node = if coop { CUBE_POS_X } else { cand_ix / n_features };
-    let fidx = if coop { CUBE_POS_Y } else { cand_ix - node * n_features };
+    let node = if coop {
+        CUBE_POS_X
+    } else {
+        cand_ix / n_features
+    };
+    let fidx = if coop {
+        CUBE_POS_Y
+    } else {
+        cand_ix - node * n_features
+    };
 
     let mut s_gain = SharedMemory::<f32>::new(block);
     let mut s_rank = SharedMemory::<u32>::new(block);
@@ -550,63 +600,71 @@ pub fn evaluate_feature_kernel(
         }
         sync_cube();
 
-    let tile = RuntimeCell::<u32>::new(0u32);
-    while tile.read() < n_bins_feature {
-        let i = tile.read() + UNIT_POS_X;
-        let live = i < n_bins_feature;
-        let cell = (base + ibegin + i) as usize;
-        let own_g = if live { hist[cell * 2usize] } else { 0i64.into() };
-        let own_h = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
-        s_scan[t * 2usize] = own_g;
-        s_scan[t * 2usize + 1] = own_h;
-        sync_cube();
+        let tile = RuntimeCell::<u32>::new(0u32);
+        while tile.read() < n_bins_feature {
+            let i = tile.read() + UNIT_POS_X;
+            let live = i < n_bins_feature;
+            let cell = (base + ibegin + i) as usize;
+            let own_g = if live {
+                hist[cell * 2usize]
+            } else {
+                0i64.into()
+            };
+            let own_h = if live {
+                hist[cell * 2usize + 1]
+            } else {
+                0i64.into()
+            };
+            s_scan[t * 2usize] = own_g;
+            s_scan[t * 2usize + 1] = own_h;
+            sync_cube();
 
-        scan_tile(&mut s_scan, block);
+            scan_tile(&mut s_scan, block);
 
-        // An empty bin's prefix is its left neighbour's, whose unit scores
-        // the same split at a lower rank; see `bin_is_live`.
-        if live && bin_is_live(own_g, own_h) {
-            let lg_i = s_carry[0usize] + s_scan[t * 2usize];
-            let lh_i = s_carry[1usize] + s_scan[t * 2usize + 1];
-            // The sibling is subtracted in *fixed point* and decoded once, as
-            // `EvaluateFeature` does — decoding both sides and subtracting in
-            // `f64` would round differently.
-            let rg_i = pg - lg_i;
-            let rh_i = ph - lh_i;
-            let chg = split_gain(
-                f64::cast_from(lg_i) * to_float_grad,
-                f64::cast_from(lh_i) * to_float_hess,
-                f64::cast_from(rg_i) * to_float_grad,
-                f64::cast_from(rh_i) * to_float_hess,
-                parent_gain,
-                lower,
-                upper,
-                mono,
-                lambda,
-                alpha,
-                max_delta_step,
-                min_child_weight,
-                has_constraint,
-                has_mds,
-            );
-            if better(chg, i, best_gain.read(), best_rank.read()) {
-                best_gain.store(chg);
-                best_rank.store(i);
-                best_bin.store(ibegin + i);
-                best_dir.store(0u32);
-                best_lg.store(lg_i);
-                best_lh.store(lh_i);
+            // An empty bin's prefix is its left neighbour's, whose unit scores
+            // the same split at a lower rank; see `bin_is_live`.
+            if live && bin_is_live(own_g, own_h) {
+                let lg_i = s_carry[0usize] + s_scan[t * 2usize];
+                let lh_i = s_carry[1usize] + s_scan[t * 2usize + 1];
+                // The sibling is subtracted in *fixed point* and decoded once, as
+                // `EvaluateFeature` does — decoding both sides and subtracting in
+                // `f64` would round differently.
+                let rg_i = pg - lg_i;
+                let rh_i = ph - lh_i;
+                let chg = split_gain(
+                    f64::cast_from(lg_i) * to_float_grad,
+                    f64::cast_from(lh_i) * to_float_hess,
+                    f64::cast_from(rg_i) * to_float_grad,
+                    f64::cast_from(rh_i) * to_float_hess,
+                    parent_gain,
+                    lower,
+                    upper,
+                    mono,
+                    lambda,
+                    alpha,
+                    max_delta_step,
+                    min_child_weight,
+                    has_constraint,
+                    has_mds,
+                );
+                if better(chg, i, best_gain.read(), best_rank.read()) {
+                    best_gain.store(chg);
+                    best_rank.store(i);
+                    best_bin.store(ibegin + i);
+                    best_dir.store(0u32);
+                    best_lg.store(lg_i);
+                    best_lh.store(lh_i);
+                }
             }
-        }
 
-        sync_cube();
-        if UNIT_POS_X == block as u32 - 1u32 {
-            s_carry[0usize] += s_scan[t * 2usize];
-            s_carry[1usize] += s_scan[t * 2usize + 1];
+            sync_cube();
+            if UNIT_POS_X == block as u32 - 1u32 {
+                s_carry[0usize] += s_scan[t * 2usize];
+                s_carry[1usize] += s_scan[t * 2usize + 1];
+            }
+            sync_cube();
+            tile.store(tile.read() + block as u32);
         }
-        sync_cube();
-        tile.store(tile.read() + block as u32);
-    }
     }
 
     // The feature has missing rows in this node exactly when its bins do not
@@ -679,10 +737,22 @@ pub fn evaluate_feature_kernel(
             let step = btile.read() + UNIT_POS_X;
             let live = step < n_bins_feature;
             // Descending bin order.
-            let i = if live { n_bins_feature - 1u32 - step } else { 0u32.into() };
+            let i = if live {
+                n_bins_feature - 1u32 - step
+            } else {
+                0u32.into()
+            };
             let cell = (base + ibegin + i) as usize;
-            let own_g = if live { hist[cell * 2usize] } else { 0i64.into() };
-            let own_h = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
+            let own_g = if live {
+                hist[cell * 2usize]
+            } else {
+                0i64.into()
+            };
+            let own_h = if live {
+                hist[cell * 2usize + 1]
+            } else {
+                0i64.into()
+            };
             s_scan[t * 2usize] = own_g;
             s_scan[t * 2usize + 1] = own_h;
             sync_cube();
@@ -745,7 +815,14 @@ pub fn evaluate_feature_kernel(
     // Only the cooperative walk spread the candidates across units, so only it
     // has anything to reduce.
     if coop {
-        reduce_best(&mut s_gain, &mut s_rank, &mut s_bin, &mut s_dir, &mut s_left, block);
+        reduce_best(
+            &mut s_gain,
+            &mut s_rank,
+            &mut s_bin,
+            &mut s_dir,
+            &mut s_left,
+            block,
+        );
     }
 
     // The winner is in slot 0 after that reduction; without it, each unit's own
@@ -769,7 +846,11 @@ pub fn evaluate_feature_kernel(
         };
 
         out_loss_chg[cand] = s_gain[slot];
-        out_sindex[cand] = if default_left { fidx | (1u32 << 31u32) } else { fidx };
+        out_sindex[cand] = if default_left {
+            fidx | (1u32 << 31u32)
+        } else {
+            fidx
+        };
         out_split_value[cand] = value;
         out_left[cand * 2usize] = s_left[slot * 2usize];
         out_left[cand * 2usize + 1] = s_left[slot * 2usize + 1];
@@ -815,7 +896,11 @@ pub fn reduce_candidates_kernel(
 ) {
     // The cooperative grid is exact; the elementwise one overprovisions, and a
     // dead unit is folded onto node 0 so every index stays in range.
-    let raw_node = if coop { CUBE_POS_X } else { ABSOLUTE_POS as u32 };
+    let raw_node = if coop {
+        CUBE_POS_X
+    } else {
+        ABSOLUTE_POS as u32
+    };
     let live = coop || raw_node < n_nodes;
     let node = if live { raw_node } else { 0u32.into() };
 
@@ -952,8 +1037,16 @@ pub fn prefix_scan_kernel(
     let lane_node = lane_ix / (n_features * n_targets);
     let lane_rest = lane_ix - lane_node * (n_features * n_targets);
     let node = if coop { CUBE_POS_X } else { lane_node };
-    let fidx = if coop { CUBE_POS_Y } else { lane_rest / n_targets };
-    let target = if coop { CUBE_POS_Z } else { lane_rest - (lane_rest / n_targets) * n_targets };
+    let fidx = if coop {
+        CUBE_POS_Y
+    } else {
+        lane_rest / n_targets
+    };
+    let target = if coop {
+        CUBE_POS_Z
+    } else {
+        lane_rest - (lane_rest / n_targets) * n_targets
+    };
 
     let mut s_scan = SharedMemory::<i64>::new(block * 2usize);
     let mut s_carry = SharedMemory::<i64>::new(2usize);
@@ -991,8 +1084,16 @@ pub fn prefix_scan_kernel(
             let i = tile.read() + UNIT_POS_X;
             let live = i < n_bins_feature;
             let cell = (base + ibegin + i) as usize;
-            s_scan[t * 2usize] = if live { hist[cell * 2usize] } else { 0i64.into() };
-            s_scan[t * 2usize + 1] = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
+            s_scan[t * 2usize] = if live {
+                hist[cell * 2usize]
+            } else {
+                0i64.into()
+            };
+            s_scan[t * 2usize + 1] = if live {
+                hist[cell * 2usize + 1]
+            } else {
+                0i64.into()
+            };
             sync_cube();
 
             scan_tile(&mut s_scan, block);
@@ -1087,9 +1188,21 @@ fn consider_split_multi(
         let last = (tbase + ibegin + n_bins_feature - 1u32) as usize;
         // Bin `bin_local - 1`, or the bin itself when there is no predecessor;
         // the value is then discarded, so it only has to stay in bounds.
-        let head = if bin_local == 0u32 { cell } else { cell - 1usize };
-        let head_g = if bin_local == 0u32 { 0i64.into() } else { prefix[head * 2usize] };
-        let head_h = if bin_local == 0u32 { 0i64.into() } else { prefix[head * 2usize + 1] };
+        let head = if bin_local == 0u32 {
+            cell
+        } else {
+            cell - 1usize
+        };
+        let head_g = if bin_local == 0u32 {
+            0i64.into()
+        } else {
+            prefix[head * 2usize]
+        };
+        let head_h = if bin_local == 0u32 {
+            0i64.into()
+        } else {
+            prefix[head * 2usize + 1]
+        };
 
         // Forward, the accumulator is the left child. Backward, it is the right
         // one: the suffix sum `total - prefix[bin - 1]`, subtracted from the
@@ -1118,10 +1231,26 @@ fn consider_split_multi(
         hess_r.store(hess_r.read() + rhf);
 
         let wl = child_weight(
-            lgf, lhf, lower, upper, lambda, alpha, max_delta_step, has_constraint, has_mds,
+            lgf,
+            lhf,
+            lower,
+            upper,
+            lambda,
+            alpha,
+            max_delta_step,
+            has_constraint,
+            has_mds,
         );
         let wr = child_weight(
-            rgf, rhf, lower, upper, lambda, alpha, max_delta_step, has_constraint, has_mds,
+            rgf,
+            rhf,
+            lower,
+            upper,
+            lambda,
+            alpha,
+            max_delta_step,
+            has_constraint,
+            has_mds,
         );
         // One `f32` accumulator, left term then right term per target, which is
         // the order `multi_split_gain` sums them in.
@@ -1195,12 +1324,24 @@ pub fn evaluate_feature_multi_kernel(
     // Cooperation width, exactly as `evaluate_feature_kernel` states it: a
     // cube per `(node, feature)`, or a unit per pair on an elementwise grid
     // with a dead unit folded onto candidate 0.
-    let raw_cand = if coop { CUBE_POS_X * n_features + CUBE_POS_Y } else { ABSOLUTE_POS as u32 };
+    let raw_cand = if coop {
+        CUBE_POS_X * n_features + CUBE_POS_Y
+    } else {
+        ABSOLUTE_POS as u32
+    };
     let live_cand = coop || raw_cand < n_cands;
     let cand_ix = if live_cand { raw_cand } else { 0u32.into() };
     let cand = cand_ix as usize;
-    let node = if coop { CUBE_POS_X } else { cand_ix / n_features };
-    let fidx = if coop { CUBE_POS_Y } else { cand_ix - node * n_features };
+    let node = if coop {
+        CUBE_POS_X
+    } else {
+        cand_ix / n_features
+    };
+    let fidx = if coop {
+        CUBE_POS_Y
+    } else {
+        cand_ix - node * n_features
+    };
 
     let mut s_gain = SharedMemory::<f32>::new(block);
     let mut s_rank = SharedMemory::<u32>::new(block);
@@ -1332,7 +1473,14 @@ pub fn evaluate_feature_multi_kernel(
     // Only the cooperative walk spread the candidates across units, so only it
     // has anything to reduce; see `evaluate_feature_kernel`.
     if coop {
-        reduce_best(&mut s_gain, &mut s_rank, &mut s_bin, &mut s_dir, &mut s_left, block);
+        reduce_best(
+            &mut s_gain,
+            &mut s_rank,
+            &mut s_bin,
+            &mut s_dir,
+            &mut s_left,
+            block,
+        );
     }
 
     let slot = (if coop { 0u32.into() } else { UNIT_POS_X }) as usize;
@@ -1351,7 +1499,11 @@ pub fn evaluate_feature_multi_kernel(
         };
 
         out_loss_chg[cand] = s_gain[slot];
-        out_sindex[cand] = if default_left { fidx | (1u32 << 31u32) } else { fidx };
+        out_sindex[cand] = if default_left {
+            fidx | (1u32 << 31u32)
+        } else {
+            fidx
+        };
         out_split_value[cand] = value;
         out_left[cand * 2usize] = s_left[slot * 2usize];
         out_left[cand * 2usize + 1] = s_left[slot * 2usize + 1];
@@ -1406,8 +1558,16 @@ pub fn multi_child_sums_kernel(
         // Clamped so both arms of the reads below stay in bounds; the value is
         // discarded when `below`.
         let at = (tbase + if below { ibegin } else { u32::cast_from(cond) }) as usize;
-        let pfx_g = if below { 0i64.into() } else { prefix[at * 2usize] };
-        let pfx_h = if below { 0i64.into() } else { prefix[at * 2usize + 1] };
+        let pfx_g = if below {
+            0i64.into()
+        } else {
+            prefix[at * 2usize]
+        };
+        let pfx_h = if below {
+            0i64.into()
+        } else {
+            prefix[at * 2usize + 1]
+        };
 
         let dl = node_default_left[node as usize] == 1u32;
         // `default_left` accumulates the bins *above* the threshold — the right
@@ -1670,11 +1830,17 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // width. In the serial shape `block` only has to be an upper bound on
         // the number of per-unit scratch slots, so it is pinned to a constant
         // and the kernel compiles once for the whole fit.
-        let eval_block = if coop { eval_dim.x as usize } else { SERIAL_SLOTS };
+        let eval_block = if coop {
+            eval_dim.x as usize
+        } else {
+            SERIAL_SLOTS
+        };
         debug_assert!(eval_dim.x as usize <= eval_block);
         let base: Vec<u32> = nodes.iter().map(|n| n.hist_base).collect();
-        let parent: Vec<i64> =
-            nodes.iter().flat_map(|n| [n.parent_grad, n.parent_hess]).collect();
+        let parent: Vec<i64> = nodes
+            .iter()
+            .flat_map(|n| [n.parent_grad, n.parent_hess])
+            .collect();
         let gain: Vec<f32> = nodes.iter().map(|n| n.root_gain).collect();
         let lower: Vec<f32> = nodes.iter().map(|n| n.lower).collect();
         let upper: Vec<f32> = nodes.iter().map(|n| n.upper).collect();
@@ -1754,7 +1920,11 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         let coop = launch::cooperative(c);
         let (count, dim, block) = if coop {
             let block = launch::scan_block_1d(c, EVAL_BLOCK);
-            (CubeCount::Static(n_nodes as u32, 1, 1), CubeDim::new_1d(block), block as usize)
+            (
+                CubeCount::Static(n_nodes as u32, 1, 1),
+                CubeDim::new_1d(block),
+                block as usize,
+            )
         } else {
             let (count, dim) = launch::elementwise_with_work(c, n_nodes, self.n_features);
             (count, dim, SERIAL_SLOTS)
@@ -1828,8 +1998,10 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         let block = launch::scan_block_1d(c, EVAL_BLOCK);
         let n_cand = n_nodes * self.n_features;
         let base: Vec<u32> = nodes.iter().map(|n| n.hist_base).collect();
-        let parent: Vec<i64> =
-            nodes.iter().flat_map(|n| n.parent.iter().flat_map(|p| [p.grad, p.hess])).collect();
+        let parent: Vec<i64> = nodes
+            .iter()
+            .flat_map(|n| n.parent.iter().flat_map(|p| [p.grad, p.hess]))
+            .collect();
         let gain: Vec<f32> = nodes.iter().map(|n| n.root_gain).collect();
         let lower: Vec<f32> = nodes.iter().map(|n| n.lower).collect();
         let upper: Vec<f32> = nodes.iter().map(|n| n.upper).collect();
@@ -1855,7 +2027,8 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
             )
         } else {
             // A unit walks one feature's bins once.
-            let (count, dim) = launch::elementwise_with_work(c, n_runs, self.n_bins / self.n_features);
+            let (count, dim) =
+                launch::elementwise_with_work(c, n_runs, self.n_bins / self.n_features);
             (count, dim, 1)
         };
         // SAFETY: the kernel guards every index against the lengths it is
@@ -1940,8 +2113,15 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
 
         // The per-feature reduction is target-blind: a candidate is already one
         // number by the time it gets here.
-        let candidates = self.reduce_candidates(n_nodes, cand_chg, cand_sindex, cand_value, cand_left);
-        Ok((candidates, MultiScan { prefix, bins: hist_bins }))
+        let candidates =
+            self.reduce_candidates(n_nodes, cand_chg, cand_sindex, cand_value, cand_left);
+        Ok((
+            candidates,
+            MultiScan {
+                prefix,
+                bins: hist_bins,
+            },
+        ))
     }
 
     /// Per-target child sums of the splits `evaluate_multi` chose.
@@ -1967,8 +2147,10 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
 
         let c = &self.client;
         let base: Vec<u32> = nodes.iter().map(|n| n.hist_base).collect();
-        let parent: Vec<i64> =
-            nodes.iter().flat_map(|n| n.parent.iter().flat_map(|p| [p.grad, p.hess])).collect();
+        let parent: Vec<i64> = nodes
+            .iter()
+            .flat_map(|n| n.parent.iter().flat_map(|p| [p.grad, p.hess]))
+            .collect();
         let fidx: Vec<u32> = splits.iter().map(|s| s.0).collect();
         let cond: Vec<i32> = splits.iter().map(|s| s.1 as i32).collect();
         let default_left: Vec<u32> = splits.iter().map(|s| u32::from(s.2)).collect();
@@ -2007,8 +2189,14 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
             .chunks_exact(4)
             .map(|w| {
                 (
-                    GradientPairInt64 { grad: w[0], hess: w[1] },
-                    GradientPairInt64 { grad: w[2], hess: w[3] },
+                    GradientPairInt64 {
+                        grad: w[0],
+                        hess: w[1],
+                    },
+                    GradientPairInt64 {
+                        grad: w[2],
+                        hess: w[3],
+                    },
                 )
             })
             .collect()
@@ -2019,4 +2207,3 @@ fn read_vec<R: Runtime, T: bytemuck::Pod>(client: &ComputeClient<R>, handle: Han
     let bytes = client.read_one_unchecked(handle);
     bytemuck::cast_slice(&bytes).to_vec()
 }
-

@@ -459,7 +459,10 @@ impl TreeBoosterParameters {
         if let Some(updater) = &self.updater
             && updater.is_empty()
         {
-            return Err(Error::invalid("updater", "the updater sequence must not be empty"));
+            return Err(Error::invalid(
+                "updater",
+                "the updater sequence must not be empty",
+            ));
         }
 
         if let Some(groups) = &self.interaction_constraints {
@@ -571,8 +574,11 @@ impl ToConfig for TreeBoosterParameters {
 
         push(out, "tree_method", self.tree_method);
         if let Some(updater) = &self.updater {
-            let joined =
-                updater.iter().map(|u| u.as_str()).collect::<Vec<_>>().join(",");
+            let joined = updater
+                .iter()
+                .map(|u| u.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
             push(out, "updater", joined);
         }
         push(out, "grow_policy", self.grow_policy);
@@ -900,21 +906,47 @@ mod tests {
     #[test]
     fn maps_tree_method_to_cpu_and_gpu_updaters() {
         use TreeUpdaterName::*;
-        let hist = TreeBoosterParameters::builder().tree_method(TreeMethod::Hist).build().unwrap();
-        assert_eq!(hist.resolved_updaters(Device::Cpu).unwrap(), vec![GrowQuantileHistMaker]);
-        assert_eq!(hist.resolved_updaters(Device::cuda(0)).unwrap(), vec![GrowGpuHist]);
+        let hist = TreeBoosterParameters::builder()
+            .tree_method(TreeMethod::Hist)
+            .build()
+            .unwrap();
+        assert_eq!(
+            hist.resolved_updaters(Device::Cpu).unwrap(),
+            vec![GrowQuantileHistMaker]
+        );
+        assert_eq!(
+            hist.resolved_updaters(Device::cuda(0)).unwrap(),
+            vec![GrowGpuHist]
+        );
 
-        let approx =
-            TreeBoosterParameters::builder().tree_method(TreeMethod::Approx).build().unwrap();
-        assert_eq!(approx.resolved_updaters(Device::Cpu).unwrap(), vec![GrowHistMaker]);
-        assert_eq!(approx.resolved_updaters(Device::cuda(0)).unwrap(), vec![GrowGpuApprox]);
+        let approx = TreeBoosterParameters::builder()
+            .tree_method(TreeMethod::Approx)
+            .build()
+            .unwrap();
+        assert_eq!(
+            approx.resolved_updaters(Device::Cpu).unwrap(),
+            vec![GrowHistMaker]
+        );
+        assert_eq!(
+            approx.resolved_updaters(Device::cuda(0)).unwrap(),
+            vec![GrowGpuApprox]
+        );
 
         // `auto` is `hist` since XGBoost 2.0.
         let auto = TreeBoosterParameters::default();
-        assert_eq!(auto.resolved_updaters(Device::Cpu).unwrap(), vec![GrowQuantileHistMaker]);
+        assert_eq!(
+            auto.resolved_updaters(Device::Cpu).unwrap(),
+            vec![GrowQuantileHistMaker]
+        );
 
-        let exact = TreeBoosterParameters::builder().tree_method(TreeMethod::Exact).build().unwrap();
-        assert_eq!(exact.resolved_updaters(Device::Cpu).unwrap(), vec![GrowColMaker, Prune]);
+        let exact = TreeBoosterParameters::builder()
+            .tree_method(TreeMethod::Exact)
+            .build()
+            .unwrap();
+        assert_eq!(
+            exact.resolved_updaters(Device::Cpu).unwrap(),
+            vec![GrowColMaker, Prune]
+        );
         assert!(exact.resolved_updaters(Device::cuda(0)).is_err());
     }
 
@@ -924,7 +956,10 @@ mod tests {
         assert_eq!(params.max_cached_hist_nodes(Device::Cpu), 65536);
         assert_eq!(params.max_cached_hist_nodes(Device::cuda(0)), 4096);
 
-        let pinned = TreeBoosterParameters::builder().max_cached_hist_node(7).build().unwrap();
+        let pinned = TreeBoosterParameters::builder()
+            .max_cached_hist_node(7)
+            .build()
+            .unwrap();
         assert_eq!(pinned.max_cached_hist_nodes(Device::Cpu), 7);
         assert_eq!(pinned.max_cached_hist_nodes(Device::cuda(0)), 7);
     }
@@ -936,12 +971,24 @@ mod tests {
             ("gamma", TreeBoosterParameters::builder().gamma(-1.0)),
             ("subsample", TreeBoosterParameters::builder().subsample(0.0)),
             ("subsample", TreeBoosterParameters::builder().subsample(1.5)),
-            ("colsample_bytree", TreeBoosterParameters::builder().colsample_bytree(0.0)),
+            (
+                "colsample_bytree",
+                TreeBoosterParameters::builder().colsample_bytree(0.0),
+            ),
             ("max_bin", TreeBoosterParameters::builder().max_bin(1)),
             ("max_depth", TreeBoosterParameters::builder().max_depth(31)),
-            ("num_parallel_tree", TreeBoosterParameters::builder().num_parallel_tree(0)),
-            ("min_child_weight", TreeBoosterParameters::builder().min_child_weight(f32::NAN)),
-            ("sparse_threshold", TreeBoosterParameters::builder().sparse_threshold(1.5)),
+            (
+                "num_parallel_tree",
+                TreeBoosterParameters::builder().num_parallel_tree(0),
+            ),
+            (
+                "min_child_weight",
+                TreeBoosterParameters::builder().min_child_weight(f32::NAN),
+            ),
+            (
+                "sparse_threshold",
+                TreeBoosterParameters::builder().sparse_threshold(1.5),
+            ),
         ];
         for (name, builder) in cases {
             let err = builder.build().unwrap_err().to_string();
@@ -951,11 +998,21 @@ mod tests {
 
     #[test]
     fn rejects_unconstrained_depth_and_leaves() {
-        let err = TreeBoosterParameters::builder().max_depth(0).build().unwrap_err();
+        let err = TreeBoosterParameters::builder()
+            .max_depth(0)
+            .build()
+            .unwrap_err();
         assert!(err.to_string().contains("max_leaves"));
         // Either limit alone is fine.
-        TreeBoosterParameters::builder().max_depth(0).max_leaves(31).build().unwrap();
-        TreeBoosterParameters::builder().max_depth(3).build().unwrap();
+        TreeBoosterParameters::builder()
+            .max_depth(0)
+            .max_leaves(31)
+            .build()
+            .unwrap();
+        TreeBoosterParameters::builder()
+            .max_depth(3)
+            .build()
+            .unwrap();
     }
 
     #[test]
@@ -1013,7 +1070,10 @@ mod tests {
             .build()
             .unwrap();
 
-        let err = TreeBoosterParameters::builder().updater([Prune]).build().unwrap_err();
+        let err = TreeBoosterParameters::builder()
+            .updater([Prune])
+            .build()
+            .unwrap_err();
         assert!(err.to_string().contains("prune"));
     }
 
@@ -1070,7 +1130,10 @@ mod tests {
         assert_eq!(dart.tree.eta, 0.3);
         dart.validate().unwrap();
 
-        let err = DartParameters::builder().rate_drop(1.5).build().unwrap_err();
+        let err = DartParameters::builder()
+            .rate_drop(1.5)
+            .build()
+            .unwrap_err();
         assert!(err.to_string().contains("rate_drop"));
 
         let config = DartParameters::builder()

@@ -38,7 +38,11 @@ pub fn coordinate_delta(
 /// infinity) to no movement rather than letting a NaN into the model.
 pub fn coordinate_delta_bias(sum_grad: f64, sum_hess: f64) -> f64 {
     let b = -sum_grad / sum_hess;
-    if b.is_nan() || b.is_infinite() { 0.0 } else { b }
+    if b.is_nan() || b.is_infinite() {
+        0.0
+    } else {
+        b
+    }
 }
 
 /// Entries reduced per block. Fixed, so a column's sum does not depend on how
@@ -107,7 +111,9 @@ fn reduce_blocks(n: usize, f: impl Fn(usize, usize) -> (f64, f64) + Sync) -> (f6
         .into_par_iter()
         .map(|b| f(b * BLOCK, ((b + 1) * BLOCK).min(n)))
         .collect();
-    partials.iter().fold((0.0, 0.0), |acc, p| (acc.0 + p.0, acc.1 + p.1))
+    partials
+        .iter()
+        .fold((0.0, 0.0), |acc, p| (acc.0 + p.0, acc.1 + p.1))
 }
 
 /// Apply a weight change to the residual gradients of one column.

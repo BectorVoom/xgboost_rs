@@ -5,13 +5,13 @@
 //! that trains here can also be emitted verbatim for a real XGBoost build.
 
 use crate::context::Context;
-use crate::gbm::DartConfig;
 use crate::data::DMatrix;
+use crate::gbm::DartConfig;
 use crate::learner::Learner;
 use crate::parameters::{
-    BoosterType, Device, EvalMetric, IterationRange, MultiStrategy,
-    Objective as ObjectiveSpec, PredictParameters, PredictionType, TrainingParameters,
-    TreeBoosterParameters, TreeUpdaterName, VerboseEval, Verbosity,
+    BoosterType, Device, EvalMetric, IterationRange, MultiStrategy, Objective as ObjectiveSpec,
+    PredictParameters, PredictionType, TrainingParameters, TreeBoosterParameters, TreeUpdaterName,
+    VerboseEval, Verbosity,
 };
 use crate::predictor::TreeRange;
 use crate::tree::param::{GrowPolicy, TrainParam};
@@ -70,7 +70,11 @@ impl Booster {
     /// upstream's `GBLinear::PredictLeaf` makes.
     pub fn predict_leaf(&self, dmat: &DMatrix) -> Result<Vec<Vec<u32>>> {
         let model = &self.tree_model()?.model;
-        Ok(crate::predictor::predict_leaf(model, dmat, self.all_trees()))
+        Ok(crate::predictor::predict_leaf(
+            model,
+            dmat,
+            self.all_trees(),
+        ))
     }
 
     /// Apply DART's dropout to a margin when the caller asked for a
@@ -96,7 +100,9 @@ impl Booster {
         if !params.training {
             return;
         }
-        let Some(tree) = self.learner.booster().tree() else { return };
+        let Some(tree) = self.learner.booster().tree() else {
+            return;
+        };
         let seed = self
             .learner
             .seed()
@@ -183,7 +189,9 @@ impl Booster {
         }
 
         let model = &self.tree_model()?.model;
-        let (begin, end) = params.iteration_range.resolve(self.boosted_rounds() as u32)?;
+        let (begin, end) = params
+            .iteration_range
+            .resolve(self.boosted_rounds() as u32)?;
         let trees = TreeRange::from_rounds(model, begin, end);
 
         Ok(match params.predict_type {
@@ -193,7 +201,10 @@ impl Booster {
                 self.learner.objective().pred_transform(&mut values);
                 // `multi:softmax` collapses its groups into one class index.
                 let stride = values.len() / n_rows.max(1);
-                Prediction { values, shape: shape_for_value(n_rows, stride, params.strict_shape) }
+                Prediction {
+                    values,
+                    shape: shape_for_value(n_rows, stride, params.strict_shape),
+                }
             }
             PredictionType::Margin => {
                 let mut values = self.learner.predict_margin(dmat, trees);
@@ -206,8 +217,7 @@ impl Booster {
             PredictionType::Leaf => {
                 let leaves = crate::predictor::predict_leaf(model, dmat, trees);
                 let per_row = leaves.first().map_or(0, Vec::len);
-                let values: Vec<f32> =
-                    leaves.into_iter().flatten().map(|v| v as f32).collect();
+                let values: Vec<f32> = leaves.into_iter().flatten().map(|v| v as f32).collect();
                 let shape = if params.strict_shape {
                     // (rows, rounds, groups, parallel trees)
                     vec![
@@ -275,7 +285,10 @@ impl Booster {
                 let mut values = linear.predict_margin(dmat, base);
                 self.learner.objective().pred_transform(&mut values);
                 let stride = values.len() / n_rows.max(1);
-                Prediction { values, shape: shape_for_value(n_rows, stride, params.strict_shape) }
+                Prediction {
+                    values,
+                    shape: shape_for_value(n_rows, stride, params.strict_shape),
+                }
             }
             PredictionType::Margin => Prediction {
                 values: linear.predict_margin(dmat, base),
@@ -372,7 +385,11 @@ impl Booster {
     }
 
     pub(crate) fn from_learner(learner: Learner) -> Self {
-        Self { learner, best_iteration: None, best_score: None }
+        Self {
+            learner,
+            best_iteration: None,
+            best_score: None,
+        }
     }
 
     /// The model's column names, or empty when it was fitted on an unnamed
@@ -440,8 +457,11 @@ impl Booster {
                 .flat_map(|f| {
                     let name = self.feature_key(f);
                     (0..n_groups).map(move |g| {
-                        let key =
-                            if n_groups == 1 { name.clone() } else { format!("{name}-{g}") };
+                        let key = if n_groups == 1 {
+                            name.clone()
+                        } else {
+                            format!("{name}-{g}")
+                        };
                         (key, f, g)
                     })
                 })
@@ -464,10 +484,16 @@ impl Booster {
         // `gain`/`cover` are the totals averaged over the splits that produced
         // them, so both share `counts` as the divisor.
         let mean = |totals: &BTreeMap<u32, f64>| -> BTreeMap<String, f64> {
-            totals.iter().map(|(f, v)| (self.feature_key(*f as usize), v / counts[f])).collect()
+            totals
+                .iter()
+                .map(|(f, v)| (self.feature_key(*f as usize), v / counts[f]))
+                .collect()
         };
         let total = |totals: &BTreeMap<u32, f64>| -> BTreeMap<String, f64> {
-            totals.iter().map(|(f, v)| (self.feature_key(*f as usize), *v)).collect()
+            totals
+                .iter()
+                .map(|(f, v)| (self.feature_key(*f as usize), *v))
+                .collect()
         };
         let out = match importance_type {
             "weight" => total(&counts),
@@ -501,7 +527,11 @@ impl Booster {
 
 /// The shape of a value/margin prediction.
 fn shape_for_value(n_rows: usize, stride: usize, strict: bool) -> Vec<usize> {
-    if strict || stride > 1 { vec![n_rows, stride] } else { vec![n_rows] }
+    if strict || stride > 1 {
+        vec![n_rows, stride]
+    } else {
+        vec![n_rows]
+    }
 }
 
 /// One `(name, metric value)` pair per evaluation matrix and metric, per round.
@@ -544,7 +574,10 @@ pub fn train_from(
     if general.device.is_sycl() {
         return Err(Error::invalid(
             "device",
-            format!("there is no SYCL updater in this build; got device `{}`", general.device),
+            format!(
+                "there is no SYCL updater in this build; got device `{}`",
+                general.device
+            ),
         ));
     }
     #[cfg(not(feature = "gpu"))]
@@ -596,12 +629,12 @@ pub fn train_from(
     let ctx = Context::new(general, learning);
     if ctx.logs(Verbosity::Warning) {
         for warning in params.booster.warnings() {
-            eprintln!("[xgboost_rs] WARNING: {warning}");
+            eprintln!("[xgboost-cubecl] WARNING: {warning}");
         }
         if general.validate_parameters {
             for name in unused_parameters(params, tree, dtrain.info()) {
                 eprintln!(
-                    "[xgboost_rs] WARNING: parameter `{name}` was set but nothing in this \
+                    "[xgboost-cubecl] WARNING: parameter `{name}` was set but nothing in this \
                      fit consumed it"
                 );
             }
@@ -620,9 +653,19 @@ pub fn train_from(
             learning.base_score,
         ),
         _ => {
-            let param =
-                train_param(tree.expect("a tree booster"), &learning.objective, general.device)?;
-            Learner::new(ctx, obj, metrics, dtrain.num_col(), param, learning.base_score)
+            let param = train_param(
+                tree.expect("a tree booster"),
+                &learning.objective,
+                general.device,
+            )?;
+            Learner::new(
+                ctx,
+                obj,
+                metrics,
+                dtrain.num_col(),
+                param,
+                learning.base_score,
+            )
         }
     };
     learner.set_boost_from_average(learning.boost_from_average);
@@ -646,7 +689,12 @@ pub fn train_from(
     }
 
     let mut stopper = match params.early_stopping_rounds {
-        Some(rounds) => Some(EarlyStopping::new(rounds, params.maximize, evals, &metric_names)?),
+        Some(rounds) => Some(EarlyStopping::new(
+            rounds,
+            params.maximize,
+            evals,
+            &metric_names,
+        )?),
         None => None,
     };
 
@@ -691,7 +739,14 @@ pub fn train_from(
         Some(s) => (Some(s.best_iteration), Some(s.best_score)),
         None => (None, None),
     };
-    Ok((Booster { learner, best_iteration, best_score }, history))
+    Ok((
+        Booster {
+            learner,
+            best_iteration,
+            best_score,
+        },
+        history,
+    ))
 }
 
 /// Print one round's evaluation results, in `xgboost.train`'s format.
@@ -784,8 +839,15 @@ impl EarlyStopping {
 /// Whether a metric is better when larger, following the list
 /// `xgboost.callback.EarlyStopping` uses when `maximize` is unset.
 fn metric_is_maximised(metric: &str) -> bool {
-    const MAXIMISED: &[&str] =
-        &["auc", "aucpr", "pre", "map", "ndcg", "ams", "interval-regression-accuracy"];
+    const MAXIMISED: &[&str] = &[
+        "auc",
+        "aucpr",
+        "pre",
+        "map",
+        "ndcg",
+        "ams",
+        "interval-regression-accuracy",
+    ];
     if metric == "mape" {
         return false;
     }
@@ -894,7 +956,9 @@ fn check_supported_tree_options(
     // as an ordering they do not have, so it is refused rather than quietly
     // fitting something else.
     if dtrain.info().has_categorical()
-        && tree.resolved_updaters(device)?.contains(&TreeUpdaterName::GrowColMaker)
+        && tree
+            .resolved_updaters(device)?
+            .contains(&TreeUpdaterName::GrowColMaker)
     {
         return Err(Error::invalid(
             "tree_method",
@@ -930,8 +994,9 @@ fn unused_parameters(
     }
 
     if let Some(tree) = tree {
-        let updaters =
-            tree.resolved_updaters(params.booster.general.device).unwrap_or_default();
+        let updaters = tree
+            .resolved_updaters(params.booster.general.device)
+            .unwrap_or_default();
         let uses = |u: TreeUpdaterName| updaters.contains(&u);
 
         // The two `exact`-only knobs, on a fit that runs something else.
@@ -1064,5 +1129,9 @@ pub fn resolved_metric_names(params: &TrainingParameters) -> Result<Vec<String>>
         }
         return Ok(vec![obj.default_metric()]);
     }
-    Ok(learning.eval_metric.iter().map(EvalMetric::to_string).collect())
+    Ok(learning
+        .eval_metric
+        .iter()
+        .map(EvalMetric::to_string)
+        .collect())
 }

@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 use std::path::PathBuf;
-use xgboost_rs::data::DMatrix;
+use xgboost_cubecl::data::DMatrix;
 
 pub fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -39,19 +39,35 @@ pub fn load_data(name: &str) -> DMatrix {
             DMatrix::from_dense(&values, n_row, n_col, f32::NAN).unwrap()
         }
         "csr" => {
-            let indptr: Vec<usize> =
-                v["indptr"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
-            let indices: Vec<u32> =
-                v["indices"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect();
-            let values: Vec<f32> =
-                v["values"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+            let indptr: Vec<usize> = v["indptr"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_u64().unwrap() as usize)
+                .collect();
+            let indices: Vec<u32> = v["indices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_u64().unwrap() as u32)
+                .collect();
+            let values: Vec<f32> = v["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap() as f32)
+                .collect();
             DMatrix::from_csr(&indptr, &indices, &values, n_col, f32::NAN).unwrap()
         }
         other => panic!("unknown layout {other}"),
     };
 
-    let labels: Vec<f32> =
-        v["labels"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+    let labels: Vec<f32> = v["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap() as f32)
+        .collect();
     d.set_labels(&labels).unwrap();
     if let Some(w) = v["weights"].as_array() {
         let weights: Vec<f32> = w.iter().map(|x| x.as_f64().unwrap() as f32).collect();
@@ -61,11 +77,19 @@ pub fn load_data(name: &str) -> DMatrix {
 }
 
 pub fn f32_array(v: &Value) -> Vec<f32> {
-    v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap() as f32)
+        .collect()
 }
 
 pub fn u32_array(v: &Value) -> Vec<u32> {
-    v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as u32)
+        .collect()
 }
 
 /// Every committed case, as `(case name, dataset name)`.

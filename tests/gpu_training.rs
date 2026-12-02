@@ -11,11 +11,11 @@
 //! what makes the path testable anywhere; `--features cuda` runs the same code
 //! on a real CUDA device.
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, Device, GeneralParameters, GrowPolicy, LearningTaskParameters,
     MultiStrategy, Objective, TrainingParameters, TreeBoosterParameters, VerboseEval, Verbosity,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 fn data(rows: usize, cols: usize, missing: f32, seed: u64) -> DMatrix {
     let mut st = seed | 1;
@@ -26,7 +26,13 @@ fn data(rows: usize, cols: usize, missing: f32, seed: u64) -> DMatrix {
         ((st.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32) as f32 / u32::MAX as f32
     };
     let x: Vec<f32> = (0..rows * cols)
-        .map(|_| if next() < missing { f32::NAN } else { next() * 4.0 - 2.0 })
+        .map(|_| {
+            if next() < missing {
+                f32::NAN
+            } else {
+                next() * 4.0 - 2.0
+            }
+        })
         .collect();
     let y: Vec<f32> = (0..rows)
         .map(|r| {
@@ -47,7 +53,11 @@ fn params(device: Device, tree: TreeBoosterParameters, rounds: u32) -> TrainingP
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(tree),
-            general: GeneralParameters { device, verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                device,
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning: LearningTaskParameters {
                 objective: Objective::RegSquaredError,
                 ..Default::default()
@@ -68,11 +78,11 @@ fn fit_both(
     // These tests hold the device fit to the CPU fit bit for bit, which needs
     // the two to bin against the same cuts: the device sketch is exact where
     // the host's is a pruned summary, so it is kept off here.
-    xgboost_rs::gpu::sketch::force_host_sketch(true);
+    xgboost_cubecl::gpu::sketch::force_host_sketch(true);
     let (cpu, _) = api::train(&params(Device::Cpu, tree.clone(), rounds), dmat, &[]).unwrap();
     let (gpu, _) = api::train(&params(Device::cuda(0), tree, rounds), dmat, &[]).unwrap();
 
-    let nodes = |b: &xgboost_rs::Booster| -> Vec<usize> {
+    let nodes = |b: &xgboost_cubecl::Booster| -> Vec<usize> {
         let m: serde_json::Value = serde_json::from_str(&b.save_model()).unwrap();
         m["learner"]["gradient_booster"]["model"]["trees"]
             .as_array()
@@ -81,7 +91,10 @@ fn fit_both(
             .map(|t| t["split_indices"].as_array().unwrap().len())
             .collect()
     };
-    ((nodes(&cpu), cpu.predict(dmat)), (nodes(&gpu), gpu.predict(dmat)))
+    (
+        (nodes(&cpu), cpu.predict(dmat)),
+        (nodes(&gpu), gpu.predict(dmat)),
+    )
 }
 
 /// A single round must be **bit-identical**.
@@ -116,22 +129,31 @@ fn compare_accuracy(dmat: &DMatrix, tree: TreeBoosterParameters, rounds: u32) {
     let ((_, cpu_pred), (_, gpu_pred)) = fit_both(dmat, tree, rounds);
     let labels = &dmat.info().labels;
     let rmse = |p: &[f32]| -> f64 {
-        (p.iter().zip(labels).map(|(a, b)| ((a - b) as f64).powi(2)).sum::<f64>()
+        (p.iter()
+            .zip(labels)
+            .map(|(a, b)| ((a - b) as f64).powi(2))
+            .sum::<f64>()
             / p.len() as f64)
             .sqrt()
     };
     let (c, g) = (rmse(&cpu_pred), rmse(&gpu_pred));
-    assert!(g <= c * 1.03, "device fit is worse: train rmse cpu {c} vs gpu {g}");
-    assert!(c <= g * 1.03, "device fit diverged further than expected: cpu {c} vs gpu {g}");
+    assert!(
+        g <= c * 1.03,
+        "device fit is worse: train rmse cpu {c} vs gpu {g}"
+    );
+    assert!(
+        c <= g * 1.03,
+        "device fit diverged further than expected: cpu {c} vs gpu {g}"
+    );
 }
 
 /// The split gain arithmetic, the quantiser and the linear solver are ports of
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
@@ -152,7 +174,13 @@ fn matches_with_missing_values() {
 fn matches_across_depth_and_grow_policy() {
     let d = data(1500, 5, 0.0, 13);
     for max_depth in [1u32, 2, 4, 8] {
-        compare_exact(&d, TreeBoosterParameters::builder().max_depth(max_depth).build().unwrap());
+        compare_exact(
+            &d,
+            TreeBoosterParameters::builder()
+                .max_depth(max_depth)
+                .build()
+                .unwrap(),
+        );
     }
     for max_leaves in [2u32, 8, 16] {
         let p = TreeBoosterParameters::builder()
@@ -200,7 +228,7 @@ fn matches_with_row_and_column_sampling() {
 
 #[test]
 fn matches_with_monotone_and_interaction_constraints() {
-    use xgboost_rs::parameters::MonotoneConstraint;
+    use xgboost_cubecl::parameters::MonotoneConstraint;
     let d = data(1500, 6, 0.0, 37);
     compare_exact(
         &d,
@@ -229,14 +257,23 @@ fn matches_with_monotone_and_interaction_constraints() {
 fn matches_across_max_bin() {
     let d = data(2000, 5, 0.0, 41);
     for max_bin in [8u32, 32, 256, 512] {
-        compare_exact(&d, TreeBoosterParameters::builder().max_bin(max_bin).build().unwrap());
+        compare_exact(
+            &d,
+            TreeBoosterParameters::builder()
+                .max_bin(max_bin)
+                .build()
+                .unwrap(),
+        );
     }
 }
 
 #[test]
 fn matches_with_num_parallel_tree() {
     let d = data(1200, 5, 0.0, 23);
-    let p = TreeBoosterParameters::builder().num_parallel_tree(3).build().unwrap();
+    let p = TreeBoosterParameters::builder()
+        .num_parallel_tree(3)
+        .build()
+        .unwrap();
     compare_exact(&d, p.clone());
     compare_accuracy(&d, p, 2);
 }
@@ -253,8 +290,10 @@ fn matches_with_num_parallel_tree() {
 #[test]
 fn approx_matches_the_cpu_fit() {
     let d = data(2000, 6, 0.0, 61);
-    let approx = |b: xgboost_rs::parameters::TreeBoosterParametersBuilder| {
-        b.tree_method(xgboost_rs::parameters::TreeMethod::Approx).build().unwrap()
+    let approx = |b: xgboost_cubecl::parameters::TreeBoosterParametersBuilder| {
+        b.tree_method(xgboost_cubecl::parameters::TreeMethod::Approx)
+            .build()
+            .unwrap()
     };
     compare_exact(&d, approx(TreeBoosterParameters::builder()));
     compare_exact(&d, approx(TreeBoosterParameters::builder().max_depth(8)));
@@ -267,7 +306,7 @@ fn approx_matches_with_missing_values_and_lossguide() {
     compare_exact(
         &d,
         TreeBoosterParameters::builder()
-            .tree_method(xgboost_rs::parameters::TreeMethod::Approx)
+            .tree_method(xgboost_cubecl::parameters::TreeMethod::Approx)
             .grow_policy(GrowPolicy::LossGuide)
             .max_depth(0)
             .max_leaves(16)
@@ -288,12 +327,17 @@ fn approx_re_sketches_every_round_on_both_devices() {
     let d = {
         let mut d = data(1500, 5, 0.0, 71);
         // Labels in {0, 1} so the logistic hessian p(1-p) moves with the fit.
-        let y: Vec<f32> = d.info().labels.iter().map(|v| f32::from(*v > 0.0)).collect();
+        let y: Vec<f32> = d
+            .info()
+            .labels
+            .iter()
+            .map(|v| f32::from(*v > 0.0))
+            .collect();
         d.set_labels(&y).unwrap();
         d
     };
     let tree = TreeBoosterParameters::builder()
-        .tree_method(xgboost_rs::parameters::TreeMethod::Approx)
+        .tree_method(xgboost_cubecl::parameters::TreeMethod::Approx)
         .max_depth(4)
         .build()
         .unwrap();
@@ -312,18 +356,31 @@ fn approx_re_sketches_every_round_on_both_devices() {
     let (cp, gp) = (cpu.predict(&d), gpu.predict(&d));
     let labels = &d.info().labels;
     let rmse = |p: &[f32]| -> f64 {
-        (p.iter().zip(labels).map(|(a, b)| ((a - b) as f64).powi(2)).sum::<f64>() / p.len() as f64)
+        (p.iter()
+            .zip(labels)
+            .map(|(a, b)| ((a - b) as f64).powi(2))
+            .sum::<f64>()
+            / p.len() as f64)
             .sqrt()
     };
     let (c, g) = (rmse(&cp), rmse(&gp));
-    assert!(g <= c * 1.03 && c <= g * 1.03, "approx: cpu rmse {c} vs gpu {g}");
+    assert!(
+        g <= c * 1.03 && c <= g * 1.03,
+        "approx: cpu rmse {c} vs gpu {g}"
+    );
 }
 
 /// One categorical column (membership, not order, drives the label) plus a
 /// couple of ordinary numeric ones — enough to force column sampling and the
 /// numeric evaluator to run alongside the categorical one in the same batch.
-fn categorical_data(rows: usize, n_cats: u32, positive: &[u32], missing: f32, seed: u64) -> DMatrix {
-    use xgboost_rs::FeatureType;
+fn categorical_data(
+    rows: usize,
+    n_cats: u32,
+    positive: &[u32],
+    missing: f32,
+    seed: u64,
+) -> DMatrix {
+    use xgboost_cubecl::FeatureType;
     let mut st = seed | 1;
     let mut next = || {
         st ^= st >> 12;
@@ -334,21 +391,33 @@ fn categorical_data(rows: usize, n_cats: u32, positive: &[u32], missing: f32, se
     let cols = 3;
     let mut x = vec![0.0f32; rows * cols];
     for r in 0..rows {
-        x[r * cols] = if next() < missing { f32::NAN } else { (r as u32 % n_cats) as f32 };
+        x[r * cols] = if next() < missing {
+            f32::NAN
+        } else {
+            (r as u32 % n_cats) as f32
+        };
         x[r * cols + 1] = next() * 4.0 - 2.0;
         x[r * cols + 2] = next() * 4.0 - 2.0;
     }
     let y: Vec<f32> = (0..rows)
         .map(|r| {
             let cat = x[r * cols];
-            let base = if cat.is_finite() && positive.contains(&(cat as u32)) { 1.0 } else { -1.0 };
+            let base = if cat.is_finite() && positive.contains(&(cat as u32)) {
+                1.0
+            } else {
+                -1.0
+            };
             base + 0.1 * (x[r * cols + 1] + x[r * cols + 2])
         })
         .collect();
     let mut d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
-    d.set_feature_types(&[FeatureType::Categorical, FeatureType::Numerical, FeatureType::Numerical])
-        .unwrap();
+    d.set_feature_types(&[
+        FeatureType::Categorical,
+        FeatureType::Numerical,
+        FeatureType::Numerical,
+    ])
+    .unwrap();
     d
 }
 
@@ -357,7 +426,11 @@ fn categorical_data(rows: usize, n_cats: u32, positive: &[u32], missing: f32, se
 #[test]
 fn categorical_splits_match_the_cpu_fit_one_hot() {
     let d = categorical_data(800, 3, &[1], 0.0, 41);
-    let p = TreeBoosterParameters::builder().max_depth(3).max_cat_to_onehot(64).build().unwrap();
+    let p = TreeBoosterParameters::builder()
+        .max_depth(3)
+        .max_cat_to_onehot(64)
+        .build()
+        .unwrap();
     compare_exact(&d, p.clone());
     compare_accuracy(&d, p, 4);
 }
@@ -367,7 +440,11 @@ fn categorical_splits_match_the_cpu_fit_one_hot() {
 #[test]
 fn categorical_splits_match_the_cpu_fit_partition() {
     let d = categorical_data(800, 12, &[1, 3, 5, 7, 9], 0.0, 43);
-    let p = TreeBoosterParameters::builder().max_depth(4).max_cat_to_onehot(1).build().unwrap();
+    let p = TreeBoosterParameters::builder()
+        .max_depth(4)
+        .max_cat_to_onehot(1)
+        .build()
+        .unwrap();
     compare_exact(&d, p.clone());
     compare_accuracy(&d, p, 4);
 }
@@ -404,7 +481,13 @@ fn multi_target_data(rows: usize, n_targets: usize, missing: f32, seed: u64) -> 
         ((st.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32) as f32 / u32::MAX as f32
     };
     let x: Vec<f32> = (0..rows * cols)
-        .map(|_| if next() < missing { f32::NAN } else { next() * 4.0 - 2.0 })
+        .map(|_| {
+            if next() < missing {
+                f32::NAN
+            } else {
+                next() * 4.0 - 2.0
+            }
+        })
         .collect();
     let value = |v: f32| if v.is_finite() { v } else { 0.0 };
     let y: Vec<f32> = (0..rows * n_targets)
@@ -447,7 +530,10 @@ fn multi_output_tree_matches_across_depth_and_grow_policy() {
     let d = multi_target_data(900, 4, 0.1, 23);
     for depth in [1u32, 3, 6] {
         let p = vector_leaf(
-            TreeBoosterParameters::builder().max_depth(depth).build().unwrap(),
+            TreeBoosterParameters::builder()
+                .max_depth(depth)
+                .build()
+                .unwrap(),
         );
         compare_exact(&d, p);
     }
@@ -466,7 +552,7 @@ fn multi_output_tree_matches_across_depth_and_grow_policy() {
 /// monotone box shapes every target's weight; both have to travel to the device.
 #[test]
 fn multi_output_tree_matches_with_regularisation_and_constraints() {
-    use xgboost_rs::parameters::MonotoneConstraint::{Increasing, Unconstrained};
+    use xgboost_cubecl::parameters::MonotoneConstraint::{Increasing, Unconstrained};
     let d = multi_target_data(900, 3, 0.05, 29);
     let p = vector_leaf(
         TreeBoosterParameters::builder()
@@ -496,7 +582,14 @@ fn multi_output_tree_matches_with_regularisation_and_constraints() {
             TreeBoosterParameters::builder()
                 .max_depth(max_depth)
                 .monotone_constraints(
-                    [Increasing, Unconstrained, Unconstrained, Unconstrained, Increasing].to_vec(),
+                    [
+                        Increasing,
+                        Unconstrained,
+                        Unconstrained,
+                        Unconstrained,
+                        Increasing,
+                    ]
+                    .to_vec(),
                 )
                 .build()
                 .unwrap(),
@@ -541,10 +634,14 @@ fn multi_output_tree_rejects_categorical_features() {
 /// SYCL has no updater here, and must say so rather than fall back.
 #[test]
 fn rejects_sycl() {
-    use xgboost_rs::parameters::SyclKind;
+    use xgboost_cubecl::parameters::SyclKind;
     let d = data(200, 3, 0.0, 31);
     let err = match api::train(
-        &params(Device::Sycl(SyclKind::Gpu, None), TreeBoosterParameters::default(), 2),
+        &params(
+            Device::Sycl(SyclKind::Gpu, None),
+            TreeBoosterParameters::default(),
+            2,
+        ),
         &d,
         &[],
     ) {
@@ -567,7 +664,7 @@ fn a_backend_without_f64_refuses_the_fit() {
         assert!(outcome.is_ok(), "a backend with f64 must train");
     } else {
         assert!(
-            matches!(outcome, Err(xgboost_rs::Error::NoF64Support)),
+            matches!(outcome, Err(xgboost_cubecl::Error::NoF64Support)),
             "a backend without f64 must refuse by name, got {}",
             outcome.err().map_or("Ok(..)".to_owned(), |e| e.to_string())
         );

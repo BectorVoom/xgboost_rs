@@ -6,12 +6,12 @@
 //! here is written against that: it builds data whose target depends on
 //! *membership*, not on magnitude, and checks the fit finds it.
 
-use xgboost_rs::data::FeatureType;
-use xgboost_rs::parameters::{
+use xgboost_cubecl::data::FeatureType;
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, GeneralParameters, LearningTaskParameters, TrainingParameters,
     TreeBoosterParameters, TreeMethod, VerboseEval, Verbosity,
 };
-use xgboost_rs::{Booster, DMatrix, api};
+use xgboost_cubecl::{Booster, DMatrix, api};
 
 /// One categorical column of `n_cats` codes, where the target depends on
 /// whether the code is in `positive` — a relationship that is deliberately not
@@ -20,7 +20,13 @@ fn membership_data(rows: usize, n_cats: u32, positive: &[u32]) -> DMatrix {
     let codes: Vec<f32> = (0..rows).map(|i| (i as u32 % n_cats) as f32).collect();
     let y: Vec<f32> = codes
         .iter()
-        .map(|&c| if positive.contains(&(c as u32)) { 1.0 } else { -1.0 })
+        .map(|&c| {
+            if positive.contains(&(c as u32)) {
+                1.0
+            } else {
+                -1.0
+            }
+        })
         .collect();
     let mut d = DMatrix::from_dense(&codes, rows, 1, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
@@ -32,7 +38,10 @@ fn params(tree: TreeBoosterParameters, rounds: u32) -> TrainingParameters {
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(tree),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning: LearningTaskParameters::default(),
         },
         num_boost_round: rounds,
@@ -68,7 +77,11 @@ fn a_non_monotone_category_set_is_learned() {
     // separates them.
     let d = membership_data(600, 6, &[0, 2, 4]);
     let p = params(
-        TreeBoosterParameters::builder().max_depth(4).eta(0.5).build().unwrap(),
+        TreeBoosterParameters::builder()
+            .max_depth(4)
+            .eta(0.5)
+            .build()
+            .unwrap(),
         30,
     );
     let fitted = train(&p, &d);
@@ -82,7 +95,9 @@ fn a_non_monotone_category_set_is_learned() {
     // depth 4 there are not enough thresholds to isolate three alternating
     // codes as well as one membership test does.
     let mut numeric = d.clone();
-    numeric.set_feature_types(&[FeatureType::Numerical]).unwrap();
+    numeric
+        .set_feature_types(&[FeatureType::Numerical])
+        .unwrap();
     let as_numbers = train(&p, &numeric);
     assert!(
         train_error(&as_numbers, &numeric) > train_error(&fitted, &d),
@@ -143,7 +158,11 @@ fn one_hot_splits_name_a_single_category() {
     let d = membership_data(600, 8, &[1, 3, 5, 7]);
     let one_hot = train(
         &params(
-            TreeBoosterParameters::builder().max_depth(3).max_cat_to_onehot(64).build().unwrap(),
+            TreeBoosterParameters::builder()
+                .max_depth(3)
+                .max_cat_to_onehot(64)
+                .build()
+                .unwrap(),
             5,
         ),
         &d,
@@ -154,7 +173,11 @@ fn one_hot_splits_name_a_single_category() {
 
     let partition = train(
         &params(
-            TreeBoosterParameters::builder().max_depth(3).max_cat_to_onehot(1).build().unwrap(),
+            TreeBoosterParameters::builder()
+                .max_depth(3)
+                .max_cat_to_onehot(1)
+                .build()
+                .unwrap(),
             5,
         ),
         &d,
@@ -236,13 +259,20 @@ fn categorical_trees_survive_a_save_and_load() {
     let d = membership_data(600, 10, &[0, 3, 4, 9]);
     let fitted = train(
         &params(
-            TreeBoosterParameters::builder().max_depth(4).max_cat_to_onehot(1).build().unwrap(),
+            TreeBoosterParameters::builder()
+                .max_depth(4)
+                .max_cat_to_onehot(1)
+                .build()
+                .unwrap(),
             12,
         ),
         &d,
     );
     let text = fitted.save_model();
-    assert!(text.contains("\"split_type\""), "the model records split kinds");
+    assert!(
+        text.contains("\"split_type\""),
+        "the model records split kinds"
+    );
 
     // Which columns hold category codes is part of the model, not only of the
     // matrix it was fitted on: the file records it and a reload keeps it.
@@ -296,7 +326,10 @@ fn the_exact_tree_method_refuses_categorical_columns() {
     );
     let err = error(&p, &d);
     assert!(err.contains("exact"), "{err}");
-    assert!(err.contains("hist"), "the error should say what to use instead: {err}");
+    assert!(
+        err.contains("hist"),
+        "the error should say what to use instead: {err}"
+    );
 }
 
 /// A category code has to be a non-negative whole number that `f32` can name
@@ -304,13 +337,19 @@ fn the_exact_tree_method_refuses_categorical_columns() {
 /// category.
 #[test]
 fn out_of_range_category_codes_are_rejected() {
-    let p = params(TreeBoosterParameters::builder().max_depth(3).build().unwrap(), 5);
+    let p = params(
+        TreeBoosterParameters::builder()
+            .max_depth(3)
+            .build()
+            .unwrap(),
+        5,
+    );
 
     for bad in [-1.0f32, 1e9] {
         let mut values: Vec<f32> = (0..40).map(|i| (i % 4) as f32).collect();
         values[7] = bad;
         let mut d = DMatrix::from_dense(&values, 40, 1, f32::NAN).unwrap();
-        d.set_labels(&vec![1.0f32; 40]).unwrap();
+        d.set_labels(&[1.0f32; 40]).unwrap();
         d.set_feature_types(&[FeatureType::Categorical]).unwrap();
 
         let err = error(&p, &d);
@@ -329,18 +368,37 @@ fn missing_values_in_a_categorical_column_take_a_default_direction() {
     // fit has a reason to send them the same way.
     let rows = 600;
     let codes: Vec<f32> = (0..rows)
-        .map(|i| if i % 7 == 0 { f32::NAN } else { (i as u32 % 6) as f32 })
+        .map(|i| {
+            if i % 7 == 0 {
+                f32::NAN
+            } else {
+                (i as u32 % 6) as f32
+            }
+        })
         .collect();
     let y: Vec<f32> = codes
         .iter()
-        .map(|&c| if c.is_nan() || [0.0, 2.0, 4.0].contains(&c) { 1.0 } else { -1.0 })
+        .map(|&c| {
+            if c.is_nan() || [0.0, 2.0, 4.0].contains(&c) {
+                1.0
+            } else {
+                -1.0
+            }
+        })
         .collect();
     let mut d = DMatrix::from_dense(&codes, rows, 1, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
     d.set_feature_types(&[FeatureType::Categorical]).unwrap();
 
     let fitted = train(
-        &params(TreeBoosterParameters::builder().max_depth(4).eta(0.5).build().unwrap(), 30),
+        &params(
+            TreeBoosterParameters::builder()
+                .max_depth(4)
+                .eta(0.5)
+                .build()
+                .unwrap(),
+            30,
+        ),
         &d,
     );
     let preds = fitted.predict(&d);
@@ -360,13 +418,22 @@ fn missing_values_in_a_categorical_column_take_a_default_direction() {
 fn an_unseen_category_predicts_without_error() {
     let d = membership_data(600, 6, &[0, 2, 4]);
     let fitted = train(
-        &params(TreeBoosterParameters::builder().max_depth(4).build().unwrap(), 10),
+        &params(
+            TreeBoosterParameters::builder()
+                .max_depth(4)
+                .build()
+                .unwrap(),
+            10,
+        ),
         &d,
     );
 
     let unseen = DMatrix::from_dense(&[99.0f32, 3.0], 2, 1, f32::NAN).unwrap();
     let preds = fitted.predict(&unseen);
-    assert!(preds.iter().all(|p| p.is_finite()), "unseen categories must still predict: {preds:?}");
+    assert!(
+        preds.iter().all(|p| p.is_finite()),
+        "unseen categories must still predict: {preds:?}"
+    );
 }
 
 /// Both categorical knobs are reported as unused when no column is
@@ -379,7 +446,7 @@ fn the_categorical_knobs_are_only_live_for_categorical_data() {
         .max_cat_threshold(7)
         .build()
         .unwrap();
-    let config = xgboost_rs::parameters::ToConfig::to_config_map(&tree);
+    let config = xgboost_cubecl::parameters::ToConfig::to_config_map(&tree);
     assert_eq!(config["max_cat_to_onehot"], "9");
     assert_eq!(config["max_cat_threshold"], "7");
 
@@ -389,7 +456,9 @@ fn the_categorical_knobs_are_only_live_for_categorical_data() {
     train(&params(tree.clone(), 5), &categorical);
 
     let mut numeric = categorical.clone();
-    numeric.set_feature_types(&[FeatureType::Numerical]).unwrap();
+    numeric
+        .set_feature_types(&[FeatureType::Numerical])
+        .unwrap();
     train(&params(tree, 5), &numeric);
 }
 
@@ -398,7 +467,7 @@ fn the_categorical_knobs_are_only_live_for_categorical_data() {
 /// attributes rows to the wrong nodes.
 #[test]
 fn refresh_routes_categorical_splits_the_way_prediction_does() {
-    use xgboost_rs::parameters::{ProcessType, TreeUpdaterName};
+    use xgboost_cubecl::parameters::{ProcessType, TreeUpdaterName};
 
     let d = membership_data(600, 8, &[1, 3, 5, 7]);
     let grown = train(
@@ -433,7 +502,9 @@ fn refresh_routes_categorical_splits_the_way_prediction_does() {
     refresh.booster.general.verbosity = Verbosity::Silent;
 
     let before = grown.predict(&d);
-    let refreshed = api::train_from(&refresh, &d, &[], Some(&grown)).expect("refresh failed").0;
+    let refreshed = api::train_from(&refresh, &d, &[], Some(&grown))
+        .expect("refresh failed")
+        .0;
     let after = refreshed.predict(&d);
     for (i, (a, b)) in before.iter().zip(&after).enumerate() {
         assert!(
@@ -452,7 +523,10 @@ fn category_split_sizes(booster: &Booster) -> Vec<usize> {
         .expect("a gbtree model has trees");
     let mut out = Vec::new();
     for tree in trees {
-        for size in tree["categories_sizes"].as_array().expect("categories_sizes") {
+        for size in tree["categories_sizes"]
+            .as_array()
+            .expect("categories_sizes")
+        {
             out.push(size.as_u64().unwrap() as usize);
         }
     }

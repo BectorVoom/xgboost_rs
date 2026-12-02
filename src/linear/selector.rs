@@ -68,7 +68,11 @@ impl Selector {
         lambda: f64,
         top_k: u32,
     ) {
-        self.top_k = if top_k == 0 { usize::MAX } else { top_k as usize };
+        self.top_k = if top_k == 0 {
+            usize::MAX
+        } else {
+            top_k as usize
+        };
         self.counter = vec![0; n_groups];
 
         match self.kind {
@@ -85,8 +89,7 @@ impl Selector {
                     .map(|gid| {
                         let mut steps: Vec<(u32, f64)> = (0..n_features)
                             .map(|f| {
-                                let (g, h) =
-                                    sum_over_pages(pages, f, gid, n_groups, gpair);
+                                let (g, h) = sum_over_pages(pages, f, gid, n_groups, gpair);
                                 let w = weight[f * n_groups + gid] as f64;
                                 // Upstream stores the step as `float` before
                                 // ranking, so the comparison sees `f32`
@@ -196,17 +199,25 @@ mod tests {
 
     fn setup_state(kind: FeatureSelector, n_features: usize) -> (Selector, Context, CscPages) {
         let d = DMatrix::from_dense(&vec![1.0f32; n_features], 1, n_features, f32::NAN).unwrap();
-        (Selector::new(kind), Context::default(), CscPages::build(&d, None, false))
+        (
+            Selector::new(kind),
+            Context::default(),
+            CscPages::build(&d, None, false),
+        )
     }
 
     #[test]
     fn cyclic_walks_the_features_in_order_and_wraps() {
         let (mut s, mut ctx, pages) = setup_state(FeatureSelector::Cyclic, 3);
-        let gpair = vec![GradientPair { grad: 1.0, hess: 1.0 }];
+        let gpair = vec![GradientPair {
+            grad: 1.0,
+            hess: 1.0,
+        }];
         s.setup(&mut ctx, &[0.0; 3], &gpair, &pages, 3, 1, 0.0, 0.0, 0);
         let picks: Vec<usize> = (0..5)
             .map(|i| {
-                s.next_feature(&mut ctx, i, &[0.0; 3], &gpair, &pages, 3, 0, 1, 0.0, 0.0).unwrap()
+                s.next_feature(&mut ctx, i, &[0.0; 3], &gpair, &pages, 3, 0, 1, 0.0, 0.0)
+                    .unwrap()
             })
             .collect();
         assert_eq!(picks, vec![0, 1, 2, 0, 1]);
@@ -215,15 +226,23 @@ mod tests {
     #[test]
     fn shuffle_is_a_permutation_and_depends_on_the_seed() {
         let (mut s, mut ctx, pages) = setup_state(FeatureSelector::Shuffle, 8);
-        let gpair = vec![GradientPair { grad: 1.0, hess: 1.0 }];
+        let gpair = vec![GradientPair {
+            grad: 1.0,
+            hess: 1.0,
+        }];
         s.setup(&mut ctx, &[0.0; 8], &gpair, &pages, 8, 1, 0.0, 0.0, 0);
         let mut picks: Vec<usize> = (0..8)
             .map(|i| {
-                s.next_feature(&mut ctx, i, &[0.0; 8], &gpair, &pages, 8, 0, 1, 0.0, 0.0).unwrap()
+                s.next_feature(&mut ctx, i, &[0.0; 8], &gpair, &pages, 8, 0, 1, 0.0, 0.0)
+                    .unwrap()
             })
             .collect();
         picks.sort_unstable();
-        assert_eq!(picks, (0..8).collect::<Vec<_>>(), "every feature exactly once");
+        assert_eq!(
+            picks,
+            (0..8).collect::<Vec<_>>(),
+            "every feature exactly once"
+        );
 
         // A second round reshuffles.
         let before = s.order.clone();
@@ -234,11 +253,15 @@ mod tests {
     #[test]
     fn random_stays_in_range() {
         let (mut s, mut ctx, pages) = setup_state(FeatureSelector::Random, 4);
-        let gpair = vec![GradientPair { grad: 1.0, hess: 1.0 }];
+        let gpair = vec![GradientPair {
+            grad: 1.0,
+            hess: 1.0,
+        }];
         s.setup(&mut ctx, &[0.0; 4], &gpair, &pages, 4, 1, 0.0, 0.0, 0);
         for i in 0..50 {
-            let f =
-                s.next_feature(&mut ctx, i, &[0.0; 4], &gpair, &pages, 4, 0, 1, 0.0, 0.0).unwrap();
+            let f = s
+                .next_feature(&mut ctx, i, &[0.0; 4], &gpair, &pages, 4, 0, 1, 0.0, 0.0)
+                .unwrap();
             assert!(f < 4);
         }
     }
@@ -246,10 +269,16 @@ mod tests {
     #[test]
     fn top_k_bounds_a_shortlist_sweep() {
         let (mut s, mut ctx, pages) = setup_state(FeatureSelector::Thrifty, 6);
-        let gpair = vec![GradientPair { grad: 1.0, hess: 1.0 }];
+        let gpair = vec![GradientPair {
+            grad: 1.0,
+            hess: 1.0,
+        }];
         s.setup(&mut ctx, &[0.0; 6], &gpair, &pages, 6, 1, 0.0, 0.0, 2);
         let mut n = 0;
-        while s.next_feature(&mut ctx, n, &[0.0; 6], &gpair, &pages, 6, 0, 1, 0.0, 0.0).is_some() {
+        while s
+            .next_feature(&mut ctx, n, &[0.0; 6], &gpair, &pages, 6, 0, 1, 0.0, 0.0)
+            .is_some()
+        {
             n += 1;
             assert!(n <= 6, "the sweep must terminate");
         }
@@ -262,10 +291,16 @@ mod tests {
         // feature rather than after it; pinned here so the behaviour is not
         // "fixed" into a divergence.
         let (mut s, mut ctx, pages) = setup_state(FeatureSelector::Thrifty, 5);
-        let gpair = vec![GradientPair { grad: 1.0, hess: 1.0 }];
+        let gpair = vec![GradientPair {
+            grad: 1.0,
+            hess: 1.0,
+        }];
         s.setup(&mut ctx, &[0.0; 5], &gpair, &pages, 5, 1, 0.0, 0.0, 0);
         let mut n = 0;
-        while s.next_feature(&mut ctx, n, &[0.0; 5], &gpair, &pages, 5, 0, 1, 0.0, 0.0).is_some() {
+        while s
+            .next_feature(&mut ctx, n, &[0.0; 5], &gpair, &pages, 5, 0, 1, 0.0, 0.0)
+            .is_some()
+        {
             n += 1;
         }
         assert_eq!(n, 4);
@@ -277,8 +312,14 @@ mod tests {
         let d = DMatrix::from_dense(&[1.0f32, 1.0, 1.0, -1.0], 2, 2, f32::NAN).unwrap();
         let pages = CscPages::build(&d, None, false);
         let gpair = vec![
-            GradientPair { grad: 1.0, hess: 1.0 },
-            GradientPair { grad: -1.0, hess: 1.0 },
+            GradientPair {
+                grad: 1.0,
+                hess: 1.0,
+            },
+            GradientPair {
+                grad: -1.0,
+                hess: 1.0,
+            },
         ];
         (d, pages, gpair)
     }

@@ -2,7 +2,9 @@
 //!
 //! Ports of `src/objective/hinge.cu` and `src/objective/multiclass_obj.cu`.
 
-use super::{GradientPair, Objective, check_labels, fit_intercept, fit_intercept_glm_like, sigmoid};
+use super::{
+    GradientPair, Objective, check_labels, fit_intercept, fit_intercept_glm_like, sigmoid,
+};
 use crate::data::MetaInfo;
 use crate::{Error, Result};
 
@@ -27,7 +29,13 @@ impl Objective for LogitRaw {
         "binary:logitraw"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         out.clear();
         out.reserve(preds.len());
@@ -83,7 +91,13 @@ impl Objective for BinaryHinge {
         "binary:hinge"
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let n_targets = info.n_targets();
         out.clear();
         out.reserve(preds.len());
@@ -93,9 +107,15 @@ impl Objective for BinaryHinge {
             // Labels are 0/1; the hinge works on -1/+1.
             let y = info.labels[idx] * 2.0 - 1.0;
             let pair = if p * y < 1.0 {
-                GradientPair { grad: -y * w, hess: w }
+                GradientPair {
+                    grad: -y * w,
+                    hess: w,
+                }
             } else {
-                GradientPair { grad: 0.0, hess: f32::MIN_POSITIVE }
+                GradientPair {
+                    grad: 0.0,
+                    hess: f32::MIN_POSITIVE,
+                }
             };
             out.push(pair);
         }
@@ -139,7 +159,10 @@ pub struct SoftmaxMultiClass {
 
 impl SoftmaxMultiClass {
     pub fn new(num_class: usize, output_prob: bool) -> Self {
-        Self { num_class, output_prob }
+        Self {
+            num_class,
+            output_prob,
+        }
     }
 
     /// `common::Softmax` over one row, in place.
@@ -157,14 +180,24 @@ impl SoftmaxMultiClass {
 
 impl Objective for SoftmaxMultiClass {
     fn name(&self) -> &'static str {
-        if self.output_prob { "multi:softprob" } else { "multi:softmax" }
+        if self.output_prob {
+            "multi:softprob"
+        } else {
+            "multi:softmax"
+        }
     }
 
     fn num_output_group(&self, _info: &MetaInfo) -> usize {
         self.num_class
     }
 
-    fn get_gradient(&mut self, preds: &[f32], info: &MetaInfo, _iter: i32, out: &mut Vec<GradientPair>) {
+    fn get_gradient(
+        &mut self,
+        preds: &[f32],
+        info: &MetaInfo,
+        _iter: i32,
+        out: &mut Vec<GradientPair>,
+    ) {
         let k = self.num_class;
         out.clear();
         out.resize(preds.len(), GradientPair::default());
@@ -177,7 +210,10 @@ impl Objective for SoftmaxMultiClass {
             for (c, &p) in point.iter().enumerate() {
                 let h = (2.0 * p * (1.0 - p) * wt).max(1e-16);
                 let g = if label == c as f32 { p - 1.0 } else { p };
-                out[i * k + c] = GradientPair { grad: g * wt, hess: h };
+                out[i * k + c] = GradientPair {
+                    grad: g * wt,
+                    hess: h,
+                };
             }
         }
     }
@@ -197,7 +233,10 @@ impl Objective for SoftmaxMultiClass {
             let best = row
                 .iter()
                 .enumerate()
-                .fold((0usize, f32::MIN), |acc, (c, &v)| if v > acc.1 { (c, v) } else { acc })
+                .fold(
+                    (0usize, f32::MIN),
+                    |acc, (c, &v)| if v > acc.1 { (c, v) } else { acc },
+                )
                 .0;
             preds[i] = best as f32;
         }
@@ -228,7 +267,10 @@ impl Objective for SoftmaxMultiClass {
         if sum_weight <= 0.0 {
             return vec![0.0; k];
         }
-        let logs: Vec<f64> = counts.iter().map(|c| (c / sum_weight).max(1e-6).ln()).collect();
+        let logs: Vec<f64> = counts
+            .iter()
+            .map(|c| (c / sum_weight).max(1e-6).ln())
+            .collect();
         let mean = logs.iter().sum::<f64>() / k as f64;
         logs.iter().map(|v| (v - mean) as f32).collect()
     }
@@ -273,8 +315,20 @@ mod tests {
         let mut out = Vec::new();
         // Label 1 (y = +1): a margin above 1 is already right.
         BinaryHinge.get_gradient(&[2.0, 0.5], &info(&[1.0, 1.0]), 0, &mut out);
-        assert_eq!(out[0], GradientPair { grad: 0.0, hess: f32::MIN_POSITIVE });
-        assert_eq!(out[1], GradientPair { grad: -1.0, hess: 1.0 });
+        assert_eq!(
+            out[0],
+            GradientPair {
+                grad: 0.0,
+                hess: f32::MIN_POSITIVE
+            }
+        );
+        assert_eq!(
+            out[1],
+            GradientPair {
+                grad: -1.0,
+                hess: 1.0
+            }
+        );
     }
 
     #[test]
@@ -350,6 +404,9 @@ mod tests {
         let obj = SoftmaxMultiClass::new(3, false);
         assert!(obj.validate_data(&info(&[0.0, 2.0])).is_ok());
         assert!(obj.validate_data(&info(&[3.0])).is_err(), "out of range");
-        assert!(obj.validate_data(&info(&[1.5])).is_err(), "not a whole number");
+        assert!(
+            obj.validate_data(&info(&[1.5])).is_err(),
+            "not a whole number"
+        );
     }
 }

@@ -40,7 +40,12 @@ impl SplitEvaluator {
         } else {
             (Vec::new(), Vec::new())
         };
-        Self { monotone, lower, upper, has_constraint }
+        Self {
+            monotone,
+            lower,
+            upper,
+            has_constraint,
+        }
     }
 
     /// Whether any feature is constrained.
@@ -233,7 +238,9 @@ struct FeatureMask {
 
 impl FeatureMask {
     fn empty(n_features: usize) -> Self {
-        Self { words: vec![0; n_features.div_ceil(64)] }
+        Self {
+            words: vec![0; n_features.div_ceil(64)],
+        }
     }
 
     fn full(n_features: usize) -> Self {
@@ -268,7 +275,10 @@ impl FeatureMask {
     /// Whether every feature in `self` is also in `other`.
     #[inline]
     fn is_subset_of(&self, other: &Self) -> bool {
-        self.words.iter().zip(&other.words).all(|(a, b)| a & !b == 0)
+        self.words
+            .iter()
+            .zip(&other.words)
+            .all(|(a, b)| a & !b == 0)
     }
 }
 
@@ -298,7 +308,9 @@ impl InteractionConstraints {
             mask
         };
         let mut out = Self {
-            groups: groups.map(|gs| gs.iter().map(to_mask).collect()).unwrap_or_default(),
+            groups: groups
+                .map(|gs| gs.iter().map(to_mask).collect())
+                .unwrap_or_default(),
             allowed: Vec::new(),
             path: Vec::new(),
             n_features,
@@ -342,8 +354,10 @@ impl InteractionConstraints {
         let mut path = self.path[nid].clone();
         path.insert(fidx);
         if self.path.len() < new_size {
-            self.path.resize(new_size, FeatureMask::empty(self.n_features));
-            self.allowed.resize(new_size, FeatureMask::empty(self.n_features));
+            self.path
+                .resize(new_size, FeatureMask::empty(self.n_features));
+            self.allowed
+                .resize(new_size, FeatureMask::empty(self.n_features));
         }
 
         let mut allowed = path.clone();
@@ -367,7 +381,11 @@ mod tests {
     use super::*;
 
     fn param() -> TrainParam {
-        TrainParam { reg_lambda: 1.0, min_child_weight: 0.0, ..Default::default() }
+        TrainParam {
+            reg_lambda: 1.0,
+            min_child_weight: 0.0,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -388,9 +406,15 @@ mod tests {
         // Left weight above right weight contradicts an increasing constraint.
         let heavy_left = GradStats::new(-8.0, 1.0); // weight +4
         let light_right = GradStats::new(8.0, 1.0); // weight -4
-        assert_eq!(e.calc_split_gain(0, 0, &p, &heavy_left, &light_right), f32::NEG_INFINITY);
+        assert_eq!(
+            e.calc_split_gain(0, 0, &p, &heavy_left, &light_right),
+            f32::NEG_INFINITY
+        );
         // The same split the other way round is fine.
-        assert!(e.calc_split_gain(0, 0, &p, &light_right, &heavy_left).is_finite());
+        assert!(
+            e.calc_split_gain(0, 0, &p, &light_right, &heavy_left)
+                .is_finite()
+        );
     }
 
     #[test]
@@ -406,7 +430,10 @@ mod tests {
     #[test]
     fn an_unconstrained_feature_is_unaffected_by_its_neighbours() {
         let e = SplitEvaluator::new(
-            &[MonotoneConstraint::Increasing, MonotoneConstraint::Unconstrained],
+            &[
+                MonotoneConstraint::Increasing,
+                MonotoneConstraint::Unconstrained,
+            ],
             2,
         );
         let p = param();
@@ -444,7 +471,10 @@ mod tests {
     #[test]
     fn min_child_weight_rejects_before_any_constraint_is_consulted() {
         let e = SplitEvaluator::new(&[], 1);
-        let p = TrainParam { min_child_weight: 5.0, ..param() };
+        let p = TrainParam {
+            min_child_weight: 5.0,
+            ..param()
+        };
         let tiny = GradStats::new(1.0, 1.0);
         let big = GradStats::new(1.0, 100.0);
         assert_eq!(e.calc_split_gain(0, 0, &p, &tiny, &big), f32::NEG_INFINITY);
@@ -455,11 +485,20 @@ mod tests {
     #[test]
     fn a_child_without_hessian_is_never_a_split() {
         let e = SplitEvaluator::new(&[], 1);
-        let p = TrainParam { min_child_weight: 0.0, ..param() };
+        let p = TrainParam {
+            min_child_weight: 0.0,
+            ..param()
+        };
         let empty = GradStats::new(0.0, 0.0);
         let full = GradStats::new(1.0, 10.0);
-        assert_eq!(e.calc_split_gain(0, 0, &p, &empty, &full), f32::NEG_INFINITY);
-        assert_eq!(e.calc_split_gain(0, 0, &p, &full, &empty), f32::NEG_INFINITY);
+        assert_eq!(
+            e.calc_split_gain(0, 0, &p, &empty, &full),
+            f32::NEG_INFINITY
+        );
+        assert_eq!(
+            e.calc_split_gain(0, 0, &p, &full, &empty),
+            f32::NEG_INFINITY
+        );
         assert!(e.calc_split_gain(0, 0, &p, &full, &full).is_finite());
     }
 
@@ -516,7 +555,10 @@ mod tests {
         c.split(0, 3, 1, 2);
         assert!(c.query(1, 3), "a feature can always be split on again");
         for f in [0u32, 1, 2] {
-            assert!(!c.query(1, f), "feature 3 is in no group, so nothing may join it");
+            assert!(
+                !c.query(1, f),
+                "feature 3 is in no group, so nothing may join it"
+            );
         }
     }
 

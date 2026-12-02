@@ -7,13 +7,13 @@
 //! prediction can put the leaf values back in the right column.
 
 use crate::context::Context;
+use crate::data::csc::CscPage;
 use crate::data::{DMatrix, cuts::HistogramCuts, gradient_index::GHistIndex};
 use crate::linear::GBLinear;
 use crate::objective::GradientPair;
 use crate::parameters::{DartNormalizeType, DartParameters, DartSampleType};
-use crate::predictor::TreeRange;
-use crate::data::csc::CscPage;
 use crate::parameters::{ProcessType, TreeUpdaterName};
+use crate::predictor::TreeRange;
 use crate::tree::colmaker::ColMaker;
 use crate::tree::hist::HistGrower;
 use crate::tree::model::RegTree;
@@ -378,7 +378,9 @@ impl GBTree {
             Some(TreeUpdaterName::GrowGpuHist) => {
                 if self.gpu_grower.is_none() {
                     let mut phases = crate::phases::RoundLog::start();
-                    let client = crate::gpu::default_client(self.param.device.ordinal().unwrap_or(0).max(0) as usize);
+                    let client = crate::gpu::default_client(
+                        self.param.device.ordinal().unwrap_or(0).max(0) as usize,
+                    );
                     phases.mark("client");
                     // Sketched on the device where the device can: exact
                     // quantiles off a sorted column rather than the host's
@@ -435,7 +437,11 @@ impl GBTree {
     /// The updater that grows trees this round, or `None` under
     /// `process_type=update` where every stage only modifies existing ones.
     fn grower_kind(&self) -> Option<TreeUpdaterName> {
-        self.param.updaters.iter().copied().find(|u| !u.can_modify_tree())
+        self.param
+            .updaters
+            .iter()
+            .copied()
+            .find(|u| !u.can_modify_tree())
     }
 
     /// Choose this round's dropped trees and remove them from `preds`.
@@ -454,7 +460,9 @@ impl GBTree {
     /// fires.
     fn choose_dropped(&self, rng: &mut crate::rng::Mt19937) -> Vec<usize> {
         let mut dropped = Vec::new();
-        let Some(dart) = self.dart else { return dropped };
+        let Some(dart) = self.dart else {
+            return dropped;
+        };
         if self.model.trees.is_empty() {
             return dropped;
         }
@@ -603,7 +611,9 @@ impl GBTree {
         obj: &dyn crate::objective::Objective,
         preds: &mut [f32],
     ) -> crate::Result<bool> {
-        let Some(kind) = obj.device_kind() else { return Ok(false) };
+        let Some(kind) = obj.device_kind() else {
+            return Ok(false);
+        };
         let n_groups = self.model.num_output_group.max(1);
         let n_rows = dtrain.num_row();
         let sampler = RowSampler::new(self.param.sampling_method, self.param.subsample);
@@ -619,7 +629,9 @@ impl GBTree {
             return Ok(false);
         }
         self.configure(dtrain)?;
-        let Some(grower) = self.gpu_grower.as_mut() else { return Ok(false) };
+        let Some(grower) = self.gpu_grower.as_mut() else {
+            return Ok(false);
+        };
         grower.device_round(dtrain.info(), preds);
         let mut tree = RegTree::new(self.model.num_feature);
         let mut phases = crate::phases::RoundLog::start();
@@ -678,13 +690,16 @@ impl GBTree {
         // True of the device variant too: what makes a fit `approx` is the
         // per-round re-sketch, not which processor grows the tree from it.
         #[cfg(feature = "gpu")]
-        let is_approx =
-            matches!(kind, TreeUpdaterName::GrowHistMaker | TreeUpdaterName::GrowGpuApprox);
+        let is_approx = matches!(
+            kind,
+            TreeUpdaterName::GrowHistMaker | TreeUpdaterName::GrowGpuApprox
+        );
         #[cfg(not(feature = "gpu"))]
         let is_approx = kind == TreeUpdaterName::GrowHistMaker;
         if is_approx {
-            return self
-                .grow_round_approx(ctx, dtrain, gpair, preds, n_groups, n_rows, new_weight, kind);
+            return self.grow_round_approx(
+                ctx, dtrain, gpair, preds, n_groups, n_rows, new_weight, kind,
+            );
         }
 
         let sampler = RowSampler::new(self.param.sampling_method, self.param.subsample);
@@ -697,7 +712,11 @@ impl GBTree {
         let gpu = self.gpu_grower.take();
         let param = &self.param;
         let mut grower = if exact {
-            Grower::Exact(ColMaker::new(param, self.sorted.as_ref().expect("configured"), dtrain))
+            Grower::Exact(ColMaker::new(
+                param,
+                self.sorted.as_ref().expect("configured"),
+                dtrain,
+            ))
         } else {
             #[cfg(feature = "gpu")]
             match gpu {
@@ -709,7 +728,11 @@ impl GBTree {
                 )),
             }
             #[cfg(not(feature = "gpu"))]
-            Grower::Hist(HistGrower::new(param, self.gindex.as_ref().expect("configured"), dtrain))
+            Grower::Hist(HistGrower::new(
+                param,
+                self.gindex.as_ref().expect("configured"),
+                dtrain,
+            ))
         };
         let mut first_tree = true;
 
@@ -719,7 +742,8 @@ impl GBTree {
                 gpair
             } else {
                 self.group_gpair.clear();
-                self.group_gpair.extend((0..n_rows).map(|r| gpair[r * n_groups + gid]));
+                self.group_gpair
+                    .extend((0..n_rows).map(|r| gpair[r * n_groups + gid]));
                 &self.group_gpair
             };
 
@@ -750,8 +774,13 @@ impl GBTree {
                 // the pipeline names them. They can move leaf values and
                 // renumber nodes, so the prediction cache is only safe to
                 // update from the grower's row sets when nothing changed.
-                let modified =
-                    run_modifiers(&mut tree, &self.param.updaters, &self.param, dtrain, tree_gpair);
+                let modified = run_modifiers(
+                    &mut tree,
+                    &self.param.updaters,
+                    &self.param,
+                    dtrain,
+                    tree_gpair,
+                );
                 if modified {
                     add_tree_predictions(&tree, dtrain, preds, n_groups, gid, new_weight);
                 } else {
@@ -928,8 +957,11 @@ impl GBTree {
             // Skipped once built when the objective's hessian is constant:
             // re-sketching would give the same cuts, and upstream skips it too.
             #[cfg(feature = "gpu")]
-            let already_binned =
-                if on_device { self.gpu_grower.is_some() } else { self.gindex.is_some() };
+            let already_binned = if on_device {
+                self.gpu_grower.is_some()
+            } else {
+                self.gindex.is_some()
+            };
             #[cfg(not(feature = "gpu"))]
             let already_binned = self.gindex.is_some();
 
@@ -942,8 +974,7 @@ impl GBTree {
                         // Rebuilding the grower is what re-bins and re-uploads,
                         // which is the cost `approx` pays on either device.
                         let cuts = approx_cuts(dtrain, &self.param, &group_gpair)?;
-                        let ordinal =
-                            self.param.device.ordinal().unwrap_or(0).max(0) as usize;
+                        let ordinal = self.param.device.ordinal().unwrap_or(0).max(0) as usize;
                         self.gpu_grower = Some(crate::gpu::grower::GpuHistGrower::new(
                             crate::gpu::default_client(ordinal),
                             dtrain,
@@ -957,7 +988,11 @@ impl GBTree {
             }
 
             #[cfg(feature = "gpu")]
-            let gpu = if on_device { self.gpu_grower.take() } else { None };
+            let gpu = if on_device {
+                self.gpu_grower.take()
+            } else {
+                None
+            };
             let param = &self.param;
             #[cfg(feature = "gpu")]
             let mut grower = match gpu {
@@ -1030,7 +1065,8 @@ impl GBTree {
                 gpair
             } else {
                 self.group_gpair.clear();
-                self.group_gpair.extend((0..n_rows).map(|r| gpair[r * n_groups + gid]));
+                self.group_gpair
+                    .extend((0..n_rows).map(|r| gpair[r * n_groups + gid]));
                 &self.group_gpair
             };
 
@@ -1042,7 +1078,13 @@ impl GBTree {
                     return;
                 };
                 let mut tree = std::mem::replace(tree, RegTree::new(0));
-                run_modifiers(&mut tree, &self.param.updaters, &self.param, dtrain, group_gpair);
+                run_modifiers(
+                    &mut tree,
+                    &self.param.updaters,
+                    &self.param,
+                    dtrain,
+                    group_gpair,
+                );
                 add_tree_predictions(&tree, dtrain, preds, n_groups, gid, 1.0);
                 self.model.trees.push(tree);
                 self.model.tree_info.push(gid as u32);
@@ -1054,7 +1096,9 @@ impl GBTree {
     /// `Dart::NormalizeTrees`: the weight new trees take, and the factor the
     /// dropped ones are scaled by.
     fn dart_weights(&self, size_new: usize) -> (f32, f32) {
-        let Some(dart) = self.dart else { return (1.0, 1.0) };
+        let Some(dart) = self.dart else {
+            return (1.0, 1.0);
+        };
         let num_drop = self.dropped.len();
         if num_drop == 0 {
             return (1.0, 1.0);
@@ -1121,8 +1165,11 @@ fn approx_cuts(
     gpair: &[GradientPair],
 ) -> crate::Result<HistogramCuts> {
     let info = dtrain.info();
-    let weights: Vec<f32> =
-        gpair.iter().enumerate().map(|(r, g)| g.hess * info.weight(r)).collect();
+    let weights: Vec<f32> = gpair
+        .iter()
+        .enumerate()
+        .map(|(r, g)| g.hess * info.weight(r))
+        .collect();
     crate::data::cuts::build_cuts_weighted(dtrain, param.max_bin, Some(&weights))
 }
 
@@ -1159,9 +1206,7 @@ impl Grower<'_> {
             Self::Exact(g) => g.grow(ctx, gpair, tree),
             #[cfg(feature = "gpu")]
             Self::Gpu(g, last) => {
-                *last = Some(
-                    g.grow(gpair, tree, ctx.rng()).expect("device grow"),
-                );
+                *last = Some(g.grow(gpair, tree, ctx.rng()).expect("device grow"));
             }
         }
     }
@@ -1206,8 +1251,7 @@ fn run_modifiers(
                 modified = true;
             }
             TreeUpdaterName::Prune => {
-                let pruned =
-                    tree.prune(param.min_split_loss, param.max_depth, param.learning_rate);
+                let pruned = tree.prune(param.min_split_loss, param.max_depth, param.learning_rate);
                 modified |= pruned > 0;
             }
             _ => {}

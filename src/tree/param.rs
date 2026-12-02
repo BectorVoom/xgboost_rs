@@ -184,7 +184,8 @@ pub fn calc_weight(p: &TrainParam, stats: &GradStats) -> f32 {
     if stats.sum_hess <= 0.0 {
         return 0.0;
     }
-    let mut dw = -threshold_l1(stats.sum_grad, p.reg_alpha) / (stats.sum_hess + p.reg_lambda as f64);
+    let mut dw =
+        -threshold_l1(stats.sum_grad, p.reg_alpha) / (stats.sum_hess + p.reg_lambda as f64);
     if p.max_delta_step != 0.0 && dw.abs() > p.max_delta_step as f64 {
         dw = (p.max_delta_step as f64).copysign(dw);
     }
@@ -290,7 +291,15 @@ impl SplitEntry {
         left_sum: GradStats,
         right_sum: GradStats,
     ) -> bool {
-        self.update_impl(new_loss_chg, split_index, new_split_value, default_left, left_sum, right_sum, false)
+        self.update_impl(
+            new_loss_chg,
+            split_index,
+            new_split_value,
+            default_left,
+            left_sum,
+            right_sum,
+            false,
+        )
     }
 
     /// [`update`](Self::update) for a split on category membership.
@@ -308,7 +317,15 @@ impl SplitEntry {
         left_sum: GradStats,
         right_sum: GradStats,
     ) -> bool {
-        self.update_impl(new_loss_chg, split_index, new_split_value, default_left, left_sum, right_sum, true)
+        self.update_impl(
+            new_loss_chg,
+            split_index,
+            new_split_value,
+            default_left,
+            left_sum,
+            right_sum,
+            true,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -326,7 +343,11 @@ impl SplitEntry {
             return false;
         }
         self.loss_chg = new_loss_chg;
-        self.sindex = if default_left { split_index | (1 << 31) } else { split_index };
+        self.sindex = if default_left {
+            split_index | (1 << 31)
+        } else {
+            split_index
+        };
         self.split_value = new_split_value;
         self.left_sum = left_sum;
         self.right_sum = right_sum;
@@ -353,14 +374,21 @@ mod tests {
 
     #[test]
     fn weight_is_the_regularised_newton_step() {
-        let p = TrainParam { reg_lambda: 1.0, ..Default::default() };
+        let p = TrainParam {
+            reg_lambda: 1.0,
+            ..Default::default()
+        };
         let s = GradStats::new(4.0, 3.0);
         assert_eq!(calc_weight(&p, &s), -1.0); // -4 / (3 + 1)
     }
 
     #[test]
     fn weight_is_clipped_by_max_delta_step() {
-        let p = TrainParam { reg_lambda: 0.0, max_delta_step: 0.25, ..Default::default() };
+        let p = TrainParam {
+            reg_lambda: 0.0,
+            max_delta_step: 0.25,
+            ..Default::default()
+        };
         assert_eq!(calc_weight(&p, &GradStats::new(4.0, 1.0)), -0.25);
         assert_eq!(calc_weight(&p, &GradStats::new(-4.0, 1.0)), 0.25);
     }
@@ -383,17 +411,45 @@ mod tests {
     #[test]
     fn ties_prefer_the_lower_feature_index() {
         let mut best = SplitEntry::default();
-        best.update(1.0, 3, 0.5, false, GradStats::default(), GradStats::default());
+        best.update(
+            1.0,
+            3,
+            0.5,
+            false,
+            GradStats::default(),
+            GradStats::default(),
+        );
         // Same gain on a lower index replaces; on a higher index it does not.
-        assert!(best.update(1.0, 1, 0.5, false, GradStats::default(), GradStats::default()));
+        assert!(best.update(
+            1.0,
+            1,
+            0.5,
+            false,
+            GradStats::default(),
+            GradStats::default()
+        ));
         assert_eq!(best.split_index(), 1);
-        assert!(!best.update(1.0, 2, 0.5, false, GradStats::default(), GradStats::default()));
+        assert!(!best.update(
+            1.0,
+            2,
+            0.5,
+            false,
+            GradStats::default(),
+            GradStats::default()
+        ));
     }
 
     #[test]
     fn default_left_rides_in_the_index_high_bit() {
         let mut e = SplitEntry::default();
-        e.update(1.0, 7, 0.5, true, GradStats::default(), GradStats::default());
+        e.update(
+            1.0,
+            7,
+            0.5,
+            true,
+            GradStats::default(),
+            GradStats::default(),
+        );
         assert_eq!(e.split_index(), 7);
         assert!(e.default_left());
     }

@@ -17,7 +17,10 @@ pub struct TreeRange {
 impl TreeRange {
     /// Every tree in the model.
     pub fn all(model: &GBTreeModel) -> Self {
-        Self { begin: 0, end: model.num_trees() }
+        Self {
+            begin: 0,
+            end: model.num_trees(),
+        }
     }
 
     /// The trees of rounds `[begin, end)`, upstream's `detail::LayerToTree`.
@@ -175,7 +178,13 @@ pub fn predict_interaction(
             }
             let tree = &model.trees[t];
             let weight = model.weight_of(t);
-            let row = |f: u32| if f == held_out { None } else { feature_value(dmat, r, f) };
+            let row = |f: u32| {
+                if f == held_out {
+                    None
+                } else {
+                    feature_value(dmat, r, f)
+                }
+            };
             if approximate {
                 tree.add_saabas_contributions(&row, weight, &mut acc);
             } else {
@@ -207,7 +216,10 @@ pub fn predict_interaction(
             // The diagonal absorbs whatever the off-diagonal did not, so each
             // row still sums to the feature's total contribution.
             for i in 0..width {
-                let off: f32 = (0..width).filter(|j| *j != i).map(|j| block[i * width + j]).sum();
+                let off: f32 = (0..width)
+                    .filter(|j| *j != i)
+                    .map(|j| block[i * width + j])
+                    .sum();
                 block[i * width + i] = contrib[i] - off;
             }
         }

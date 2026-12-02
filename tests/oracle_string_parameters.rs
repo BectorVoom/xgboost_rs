@@ -19,15 +19,15 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use serde_json::Value;
-use xgboost_rs::parameters::{
+use xgboost_cubecl::data::cuts::build_cuts;
+use xgboost_cubecl::parameters::{
     AftDistribution, BoosterParameters, BoosterType, DartNormalizeType, DartParameters,
     DartSampleType, DefaultDirection, Device, EvalMetric, FeatureSelector, GeneralParameters,
     GrowPolicy, LambdaRankPairMethod, LearningTaskParameters, LinearBoosterParameters,
     LinearUpdater, MonotoneConstraint, MultiStrategy, Objective, ProcessType, SamplingMethod,
     TrainingParameters, TreeBoosterParameters, TreeMethod, TreeUpdaterName, VerboseEval, Verbosity,
 };
-use xgboost_rs::data::cuts::build_cuts;
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 use common::{f32_array, fixture_dir, u32_array};
 
@@ -124,14 +124,25 @@ fn load_dataset(name: &str) -> DMatrix {
         d.set_labels(&labels).unwrap();
     }
     if let Some(w) = v["weights"].as_array() {
-        d.set_weights(&w.iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<_>>()).unwrap();
+        d.set_weights(
+            &w.iter()
+                .map(|x| x.as_f64().unwrap() as f32)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
     }
     if let Some(g) = v["group"].as_array() {
-        d.set_group(&g.iter().map(|x| x.as_u64().unwrap() as usize).collect::<Vec<_>>()).unwrap();
+        d.set_group(
+            &g.iter()
+                .map(|x| x.as_u64().unwrap() as usize)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
     }
-    if let (Some(lo), Some(hi)) =
-        (v["label_lower_bound"].as_array(), v["label_upper_bound"].as_array())
-    {
+    if let (Some(lo), Some(hi)) = (
+        v["label_lower_bound"].as_array(),
+        v["label_upper_bound"].as_array(),
+    ) {
         let lo: Vec<f32> = lo.iter().map(|x| x.as_f64().unwrap() as f32).collect();
         let hi: Vec<f32> = hi.iter().map(|x| x.as_f64().unwrap() as f32).collect();
         d.set_label_bounds(&lo, &hi).unwrap();
@@ -182,10 +193,12 @@ fn config_to_params(case: &str, cfg: &BTreeMap<String, String>) -> TrainingParam
     let mut num_pair: Option<u32> = None;
 
     let f32_of = |k: &str, v: &str| -> f32 {
-        v.parse().unwrap_or_else(|e| panic!("{case}: `{k}` = {v:?} is not a float: {e}"))
+        v.parse()
+            .unwrap_or_else(|e| panic!("{case}: `{k}` = {v:?} is not a float: {e}"))
     };
     let u32_of = |k: &str, v: &str| -> u32 {
-        v.parse().unwrap_or_else(|e| panic!("{case}: `{k}` = {v:?} is not an integer: {e}"))
+        v.parse()
+            .unwrap_or_else(|e| panic!("{case}: `{k}` = {v:?} is not an integer: {e}"))
     };
 
     for (key, value) in cfg {
@@ -272,9 +285,7 @@ fn config_to_params(case: &str, cfg: &BTreeMap<String, String>) -> TrainingParam
             "one_drop" => dart.one_drop = v != "0",
 
             // --- gblinear ---
-            "feature_selector" => {
-                linear.feature_selector = FeatureSelector::from_str(v).unwrap()
-            }
+            "feature_selector" => linear.feature_selector = FeatureSelector::from_str(v).unwrap(),
             "top_k" => linear.top_k = u32_of(key, v),
 
             other => panic!(
@@ -292,16 +303,24 @@ fn config_to_params(case: &str, cfg: &BTreeMap<String, String>) -> TrainingParam
         (obj, _) => obj,
     };
     if let (Objective::RegQuantileError { .. }, Some(a)) = (&learning.objective, quantile_alpha) {
-        learning.objective = Objective::RegQuantileError { quantile_alpha: vec![a] };
+        learning.objective = Objective::RegQuantileError {
+            quantile_alpha: vec![a],
+        };
     }
     if let (Objective::RegExpectileError { .. }, Some(a)) = (&learning.objective, expectile_alpha) {
-        learning.objective = Objective::RegExpectileError { expectile_alpha: vec![a] };
+        learning.objective = Objective::RegExpectileError {
+            expectile_alpha: vec![a],
+        };
     }
     if let (Objective::RegTweedie { .. }, Some(p)) = (&learning.objective, tweedie_power) {
-        learning.objective = Objective::RegTweedie { tweedie_variance_power: p };
+        learning.objective = Objective::RegTweedie {
+            tweedie_variance_power: p,
+        };
     }
-    if let Objective::SurvivalAft { aft_loss_distribution, aft_loss_distribution_scale } =
-        &learning.objective
+    if let Objective::SurvivalAft {
+        aft_loss_distribution,
+        aft_loss_distribution_scale,
+    } = &learning.objective
     {
         learning.objective = Objective::SurvivalAft {
             aft_loss_distribution: aft_dist.unwrap_or(*aft_loss_distribution),
@@ -330,7 +349,11 @@ fn config_to_params(case: &str, cfg: &BTreeMap<String, String>) -> TrainingParam
     };
 
     TrainingParameters {
-        booster: BoosterParameters { booster, general, learning },
+        booster: BoosterParameters {
+            booster,
+            general,
+            learning,
+        },
         num_boost_round: 0, // set by the caller from the fixture
         verbose_eval: VerboseEval::Silent,
         ..Default::default()
@@ -339,8 +362,9 @@ fn config_to_params(case: &str, cfg: &BTreeMap<String, String>) -> TrainingParam
 
 /// Rebuild a case's configuration and run it, returning the fit and the
 /// fixture it must match.
-fn train_case(case: &Case) -> Result<(xgboost_rs::Booster, api::EvalHistory, Value, DMatrix), String>
-{
+fn train_case(
+    case: &Case,
+) -> Result<(xgboost_cubecl::Booster, api::EvalHistory, Value, DMatrix), String> {
     let fixture = load(&case.name);
     let dmat = load_dataset(&case.data);
     let mut params = config_to_params(&case.name, &config_map(&fixture));
@@ -414,7 +438,11 @@ impl Report {
 /// difference. Length mismatches are reported before any value is read.
 fn diff_floats(what: &str, got: &[f32], want: &[f32]) -> Option<String> {
     if got.len() != want.len() {
-        return Some(format!("{what}: got {} values, want {}", got.len(), want.len()));
+        return Some(format!(
+            "{what}: got {} values, want {}",
+            got.len(),
+            want.len()
+        ));
     }
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         if !close(*g as f64, *w as f64) {
@@ -431,7 +459,10 @@ fn diff_floats(what: &str, got: &[f32], want: &[f32]) -> Option<String> {
 #[test]
 fn the_fixture_set_covers_the_string_parameter_surface() {
     let cases = cases();
-    assert!(!cases.is_empty(), "no fixtures: run tools/gen_string_param_fixtures.py");
+    assert!(
+        !cases.is_empty(),
+        "no fixtures: run tools/gen_string_param_fixtures.py"
+    );
 
     let mut by_param: BTreeMap<&str, usize> = BTreeMap::new();
     for c in &cases {
@@ -478,7 +509,10 @@ fn the_configured_objective_matches_xgboost() {
             Err(e) => Some(format!("training failed: {e}")),
             Ok((booster, _, fixture, _)) => {
                 let model: Value = serde_json::from_str(&booster.save_model()).unwrap();
-                let got = model["learner"]["objective"]["name"].as_str().unwrap().to_owned();
+                let got = model["learner"]["objective"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
                 let want = fixture["objective_name"].as_str().unwrap();
                 (got != want).then(|| format!("objective `{got}` != `{want}`"))
             }
@@ -528,9 +562,10 @@ fn quantile_cuts_match_xgboost_exactly() {
     let mut report = Report::default();
     for case in trainable_cases() {
         let fixture = load(&case.name);
-        let (Some(want_ptrs), Some(want_values)) =
-            (fixture["cut_ptrs"].as_array(), fixture["cut_values"].as_array())
-        else {
+        let (Some(want_ptrs), Some(want_values)) = (
+            fixture["cut_ptrs"].as_array(),
+            fixture["cut_values"].as_array(),
+        ) else {
             continue; // `exact` and `gblinear` never sketch
         };
         let want_ptrs = u32_array(&Value::Array(want_ptrs.clone()));
@@ -575,10 +610,14 @@ fn quantile_cuts_match_xgboost_exactly() {
                         want_cuts.len()
                     ));
                 }
-                got_cuts.iter().zip(want_cuts).enumerate().find_map(|(i, (g, w))| {
-                    (g.to_bits() != w.to_bits())
-                        .then(|| format!("feature {f} cut {i}: {g} != {w}"))
-                })
+                got_cuts
+                    .iter()
+                    .zip(want_cuts)
+                    .enumerate()
+                    .find_map(|(i, (g, w))| {
+                        (g.to_bits() != w.to_bits())
+                            .then(|| format!("feature {f} cut {i}: {g} != {w}"))
+                    })
             }),
         };
         report.record(&case, detail);
@@ -632,16 +671,20 @@ fn per_round_metric_history_matches_xgboost() {
                 if history.len() != want.len() {
                     Some(format!("{} rounds, want {}", history.len(), want.len()))
                 } else {
-                    history.iter().zip(&want).enumerate().find_map(|(i, (round, w))| {
-                        let (name, got) = &round[0];
-                        if name != &want_name {
-                            Some(format!("metric named `{name}`, want `{want_name}`"))
-                        } else if !close(*got, *w) {
-                            Some(format!("{name}[{i}]: {got} != {w}"))
-                        } else {
-                            None
-                        }
-                    })
+                    history
+                        .iter()
+                        .zip(&want)
+                        .enumerate()
+                        .find_map(|(i, (round, w))| {
+                            let (name, got) = &round[0];
+                            if name != &want_name {
+                                Some(format!("metric named `{name}`, want `{want_name}`"))
+                            } else if !close(*got, *w) {
+                                Some(format!("{name}[{i}]: {got} != {w}"))
+                            } else {
+                                None
+                            }
+                        })
                 }
             }
         };
@@ -658,15 +701,19 @@ fn predictions_and_margins_match_xgboost() {
         let detail = match train_case(&case) {
             Err(e) => Some(format!("training failed: {e}")),
             Ok((booster, _, fixture, dmat)) => {
-                [("value", booster.predict(&dmat)), ("margin", booster.predict_margin(&dmat))]
-                    .iter()
-                    .find_map(|(what, got)| {
-                        let block = &fixture["predict"][what];
-                        // Upstream could not produce it either; nothing to compare.
-                        block.get("error").is_none().then(|| {
-                            diff_floats(what, got, &f32_array(&block["values"]))
-                        })?
-                    })
+                [
+                    ("value", booster.predict(&dmat)),
+                    ("margin", booster.predict_margin(&dmat)),
+                ]
+                .iter()
+                .find_map(|(what, got)| {
+                    let block = &fixture["predict"][what];
+                    // Upstream could not produce it either; nothing to compare.
+                    block
+                        .get("error")
+                        .is_none()
+                        .then(|| diff_floats(what, got, &f32_array(&block["values"])))?
+                })
             }
         };
         report.record(&case, detail);
@@ -693,14 +740,25 @@ fn leaf_assignment_matches_xgboost_exactly() {
                         .iter()
                         .map(|v| v.as_f64().unwrap() as u32)
                         .collect();
-                    let got: Vec<u32> =
-                        booster.predict_leaf(&dmat).unwrap().iter().flatten().copied().collect();
+                    let got: Vec<u32> = booster
+                        .predict_leaf(&dmat)
+                        .unwrap()
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .collect();
                     if got.len() != want.len() {
-                        Some(format!("leaf matrix has {} entries, want {}", got.len(), want.len()))
+                        Some(format!(
+                            "leaf matrix has {} entries, want {}",
+                            got.len(),
+                            want.len()
+                        ))
                     } else {
-                        got.iter().zip(&want).enumerate().find(|(_, (g, w))| g != w).map(
-                            |(i, (g, w))| format!("row {} lands in leaf {g}, want {w}", i / 4),
-                        )
+                        got.iter()
+                            .zip(&want)
+                            .enumerate()
+                            .find(|(_, (g, w))| g != w)
+                            .map(|(i, (g, w))| format!("row {} lands in leaf {g}, want {w}", i / 4))
                     }
                 }
             }
@@ -715,46 +773,53 @@ fn leaf_assignment_matches_xgboost_exactly() {
 fn tree_structure_matches_xgboost() {
     let mut report = Report::default();
     for case in trainable_cases() {
-        let detail = match train_case(&case) {
-            Err(e) => Some(format!("training failed: {e}")),
-            Ok((booster, _, fixture, _)) => {
-                let want_trees = fixture["trees"].as_array().unwrap();
-                if want_trees.is_empty() {
-                    None // gblinear has no trees
-                } else {
-                    let model: Value = serde_json::from_str(&booster.save_model()).unwrap();
-                    let gbm = &model["learner"]["gradient_booster"];
-                    let empty = Vec::new();
-                    let got_trees = gbm["model"]["trees"]
-                        .as_array()
-                        .or_else(|| gbm["gbtree"]["model"]["trees"].as_array())
-                        .unwrap_or(&empty);
-
-                    if got_trees.len() != want_trees.len() {
-                        Some(format!("{} trees, want {}", got_trees.len(), want_trees.len()))
+        let detail =
+            match train_case(&case) {
+                Err(e) => Some(format!("training failed: {e}")),
+                Ok((booster, _, fixture, _)) => {
+                    let want_trees = fixture["trees"].as_array().unwrap();
+                    if want_trees.is_empty() {
+                        None // gblinear has no trees
                     } else {
-                        got_trees.iter().zip(want_trees).enumerate().find_map(|(t, (got, want))| {
-                            for key in [
-                                "left_children",
-                                "right_children",
-                                "parents",
-                                "split_indices",
-                                "default_left",
-                            ] {
-                                if got[key] != want[key] {
-                                    return Some(format!("tree {t}: `{key}` differs"));
-                                }
-                            }
-                            diff_floats(
-                                &format!("tree {t} split_conditions"),
-                                &f32_array(&got["split_conditions"]),
-                                &f32_array(&want["split_conditions"]),
+                        let model: Value = serde_json::from_str(&booster.save_model()).unwrap();
+                        let gbm = &model["learner"]["gradient_booster"];
+                        let empty = Vec::new();
+                        let got_trees = gbm["model"]["trees"]
+                            .as_array()
+                            .or_else(|| gbm["gbtree"]["model"]["trees"].as_array())
+                            .unwrap_or(&empty);
+
+                        if got_trees.len() != want_trees.len() {
+                            Some(format!(
+                                "{} trees, want {}",
+                                got_trees.len(),
+                                want_trees.len()
+                            ))
+                        } else {
+                            got_trees.iter().zip(want_trees).enumerate().find_map(
+                                |(t, (got, want))| {
+                                    for key in [
+                                        "left_children",
+                                        "right_children",
+                                        "parents",
+                                        "split_indices",
+                                        "default_left",
+                                    ] {
+                                        if got[key] != want[key] {
+                                            return Some(format!("tree {t}: `{key}` differs"));
+                                        }
+                                    }
+                                    diff_floats(
+                                        &format!("tree {t} split_conditions"),
+                                        &f32_array(&got["split_conditions"]),
+                                        &f32_array(&want["split_conditions"]),
+                                    )
+                                },
                             )
-                        })
+                        }
                     }
                 }
-            }
-        };
+            };
         report.record(&case, detail);
     }
     report.finish("tree structure");
@@ -798,7 +863,10 @@ fn configurations_xgboost_refuses_are_refused_here() {
         // keeps those cases honest.
         .filter(|c| !c.requires_gpu)
         .collect();
-    assert!(!refused.is_empty(), "the generator recorded no refusals; that is itself suspicious");
+    assert!(
+        !refused.is_empty(),
+        "the generator recorded no refusals; that is itself suspicious"
+    );
 
     for case in refused {
         let fixture = load(&case.name);
@@ -809,15 +877,17 @@ fn configurations_xgboost_refuses_are_refused_here() {
         params.num_boost_round = fixture["num_round"].as_u64().unwrap() as u32;
 
         let dmat = load_dataset(&case.data);
-        let err = api::train(&params, &dmat, &[(&dmat, "train")]).err().unwrap_or_else(|| {
-            panic!(
-                "{}: XGBoost refuses `{} = {}` ({}), but this build accepted it",
-                case.name,
-                case.param,
-                case.value,
-                fixture["error"].as_str().unwrap_or("?")
-            )
-        });
+        let err = api::train(&params, &dmat, &[(&dmat, "train")])
+            .err()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}: XGBoost refuses `{} = {}` ({}), but this build accepted it",
+                    case.name,
+                    case.param,
+                    case.value,
+                    fixture["error"].as_str().unwrap_or("?")
+                )
+            });
         assert!(
             err.to_string().contains(&case.param) || err.to_string().contains(&case.value),
             "{}: refusal must name the parameter or its value, got: {err}",
@@ -851,14 +921,32 @@ fn dump_one_case() {
         .unwrap_or(&empty);
 
     println!("\ncase {name}   params {}", fixture["params"]);
-    println!("base_score  got {:?}  want {}", booster.base_score(), fixture["base_score"]);
+    println!(
+        "base_score  got {:?}  want {}",
+        booster.base_score(),
+        fixture["base_score"]
+    );
     println!("metric      got {:?}", history.first());
-    println!("            want {} {}", fixture["metric"], fixture["metric_history"]);
+    println!(
+        "            want {} {}",
+        fixture["metric"], fixture["metric_history"]
+    );
 
     let want = &fixture["trees"][0];
-    for key in ["left_children", "right_children", "parents", "split_indices",
-                "split_conditions", "default_left", "sum_hessian", "base_weights"] {
-        println!("\n{key}\n  got  {}", got.first().map(|t| t[key].to_string()).unwrap_or_default());
+    for key in [
+        "left_children",
+        "right_children",
+        "parents",
+        "split_indices",
+        "split_conditions",
+        "default_left",
+        "sum_hessian",
+        "base_weights",
+    ] {
+        println!(
+            "\n{key}\n  got  {}",
+            got.first().map(|t| t[key].to_string()).unwrap_or_default()
+        );
         println!("  want {}", want[key]);
     }
 }
@@ -916,7 +1004,10 @@ fn a_cuda_device_is_never_silently_downgraded_to_cpu() {
     let cpu = {
         let mut p = params.clone();
         p.booster.general.device = Device::Cpu;
-        api::train(&p, &dmat, &[(&dmat, "train")]).unwrap().0.predict(&dmat)
+        api::train(&p, &dmat, &[(&dmat, "train")])
+            .unwrap()
+            .0
+            .predict(&dmat)
     };
 
     match api::train(&params, &dmat, &[(&dmat, "train")]) {
@@ -949,7 +1040,11 @@ fn a_cuda_device_is_never_silently_downgraded_to_cpu() {
 /// devices are fitting different problems. The device claim this file makes is
 /// about a *single* round, where both paths see identical gradients.
 #[cfg(feature = "gpu")]
-fn train_case_on(case: &Case, device: Device, rounds: u32) -> Result<xgboost_rs::Booster, String> {
+fn train_case_on(
+    case: &Case,
+    device: Device,
+    rounds: u32,
+) -> Result<xgboost_cubecl::Booster, String> {
     let fixture = load(&case.name);
     let dmat = load_dataset(&case.data);
     let mut params = config_to_params(&case.name, &config_map(&fixture));
@@ -966,7 +1061,11 @@ fn train_case_on(case: &Case, device: Device, rounds: u32) -> Result<xgboost_rs:
         // The ensemble being rewritten is grown on the same device, so the
         // comparison stays device-against-device rather than putting a
         // CPU-grown model underneath a device fit.
-        Some(api::train(&seed, &dmat, &[]).map_err(|e| format!("seeding: {e}"))?.0)
+        Some(
+            api::train(&seed, &dmat, &[])
+                .map_err(|e| format!("seeding: {e}"))?
+                .0,
+        )
     } else {
         None
     };
@@ -988,15 +1087,27 @@ fn train_case_on(case: &Case, device: Device, rounds: u32) -> Result<xgboost_rs:
 #[cfg(feature = "gpu")]
 fn retarget_updaters(params: &mut TrainingParameters, device: Device) {
     use TreeUpdaterName::*;
-    let Some(tree) = params.booster.booster.tree_mut() else { return };
-    let Some(updaters) = tree.updater.as_mut() else { return };
+    let Some(tree) = params.booster.booster.tree_mut() else {
+        return;
+    };
+    let Some(updaters) = tree.updater.as_mut() else {
+        return;
+    };
     for u in updaters.iter_mut() {
         *u = match (*u, device.is_cuda()) {
             (GrowQuantileHistMaker, true) | (GrowGpuHist, false) => {
-                if device.is_cuda() { GrowGpuHist } else { GrowQuantileHistMaker }
+                if device.is_cuda() {
+                    GrowGpuHist
+                } else {
+                    GrowQuantileHistMaker
+                }
             }
             (GrowHistMaker, true) | (GrowGpuApprox, false) => {
-                if device.is_cuda() { GrowGpuApprox } else { GrowHistMaker }
+                if device.is_cuda() {
+                    GrowGpuApprox
+                } else {
+                    GrowHistMaker
+                }
             }
             (other, _) => other,
         };
@@ -1018,7 +1129,10 @@ fn device_refusal(cfg: &BTreeMap<String, String>) -> Option<&'static str> {
     if cfg.get("tree_method").map(String::as_str) == Some("exact") || names("grow_colmaker") {
         return Some("the `exact` updater has no GPU implementation, as upstream");
     }
-    if updater.split(',').any(|part| part.trim().ends_with("_sycl")) {
+    if updater
+        .split(',')
+        .any(|part| part.trim().ends_with("_sycl"))
+    {
         return Some("there is no SYCL backend in this build");
     }
     None
@@ -1042,23 +1156,28 @@ fn device_refusal(cfg: &BTreeMap<String, String>) -> Option<&'static str> {
 #[test]
 fn every_string_parameter_fits_the_same_on_cpu_and_on_the_device() {
     // A backend with no `f64` refuses every device fit (Metal — MSL has no
-    // `double`; see `xgboost_rs::gpu::supports_f64`), so there is no device fit
+    // `double`; see `xgboost_cubecl::gpu::supports_f64`), so there is no device fit
     // to compare against. `gpu_training::a_backend_without_f64_refuses_the_fit`
     // is what holds that refusal to being a named one.
-    if !xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0)) {
+    if !xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0)) {
         return;
     }
     let mut report = Report::default();
     let mut refused = 0usize;
 
-    for case in cases().into_iter().filter(|c| c.outcome == "ok" || c.requires_gpu) {
+    for case in cases()
+        .into_iter()
+        .filter(|c| c.outcome == "ok" || c.requires_gpu)
+    {
         let cfg = config_map(&load(&case.name));
         if let Some(reason) = device_refusal(&cfg) {
             // Refusing is acceptable only if it is *this* refusal, said out loud.
             match train_case_on(&case, Device::cuda(0), 1) {
                 Ok(_) => report.record(
                     &case,
-                    Some(format!("expected a refusal ({reason}), but the device fit ran")),
+                    Some(format!(
+                        "expected a refusal ({reason}), but the device fit ran"
+                    )),
                 ),
                 Err(e) => {
                     refused += 1;
@@ -1070,7 +1189,10 @@ fn every_string_parameter_fits_the_same_on_cpu_and_on_the_device() {
             continue;
         }
 
-        let detail = match (train_case_on(&case, Device::Cpu, 1), train_case_on(&case, Device::cuda(0), 1)) {
+        let detail = match (
+            train_case_on(&case, Device::Cpu, 1),
+            train_case_on(&case, Device::cuda(0), 1),
+        ) {
             (Err(c), _) => Some(format!("the CPU fit itself failed: {c}")),
             (Ok(_), Err(g)) => Some(format!("the device refused it: {g}")),
             (Ok(cpu), Ok(gpu)) => diff_models(&cpu, &gpu, &load_dataset(&case.data)),
@@ -1087,11 +1209,11 @@ fn every_string_parameter_fits_the_same_on_cpu_and_on_the_device() {
 /// round of the same gradients leaves no room for a tolerance.
 #[cfg(feature = "gpu")]
 fn diff_models(
-    cpu: &xgboost_rs::Booster,
-    gpu: &xgboost_rs::Booster,
+    cpu: &xgboost_cubecl::Booster,
+    gpu: &xgboost_cubecl::Booster,
     dmat: &DMatrix,
 ) -> Option<String> {
-    let booster_of = |b: &xgboost_rs::Booster| -> Value {
+    let booster_of = |b: &xgboost_cubecl::Booster| -> Value {
         let m: Value = serde_json::from_str(&b.save_model()).unwrap();
         m["learner"]["gradient_booster"].clone()
     };
@@ -1124,7 +1246,10 @@ fn diff_models(
                 && let (Some(w), Some(g)) = (want.as_array(), got.as_array())
                 && w.len() == g.len()
                 && w.iter().zip(g).all(|(x, y)| {
-                    let (x, y) = (x.as_f64().unwrap_or(f64::NAN), y.as_f64().unwrap_or(f64::NAN));
+                    let (x, y) = (
+                        x.as_f64().unwrap_or(f64::NAN),
+                        y.as_f64().unwrap_or(f64::NAN),
+                    );
                     close(y, x) || (x - y).abs() <= GAIN_ABS_TOL
                 })
             {

@@ -4,7 +4,9 @@
 /// Errors reported by the GPU kernel front-ends and the parameter layer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("ELLPACK shape mismatch: gidx has {got} entries, expected n_rows * row_stride = {expected}")]
+    #[error(
+        "ELLPACK shape mismatch: gidx has {got} entries, expected n_rows * row_stride = {expected}"
+    )]
     MatrixShape { expected: usize, got: usize },
 
     #[error("cut_ptrs must contain at least 2 entries (n_features + 1), got {got}")]
@@ -51,7 +53,11 @@ pub enum Error {
 
     /// A string could not be parsed into a typed parameter value.
     #[error("cannot parse `{value}` as {name}: {reason}")]
-    ParseParameter { name: &'static str, value: String, reason: String },
+    ParseParameter {
+        name: &'static str,
+        value: String,
+        reason: String,
+    },
 
     #[error("data shape mismatch: expected {expected} values, got {got}")]
     DataShape { expected: usize, got: usize },
@@ -76,7 +82,10 @@ pub enum Error {
 impl Error {
     /// Build an [`Error::InvalidParameter`].
     pub(crate) fn invalid(name: &'static str, reason: impl Into<String>) -> Self {
-        Self::InvalidParameter { name, reason: reason.into() }
+        Self::InvalidParameter {
+            name,
+            reason: reason.into(),
+        }
     }
 
     /// Build an [`Error::ParseParameter`].
@@ -85,7 +94,11 @@ impl Error {
         value: impl Into<String>,
         reason: impl Into<String>,
     ) -> Self {
-        Self::ParseParameter { name, value: value.into(), reason: reason.into() }
+        Self::ParseParameter {
+            name,
+            value: value.into(),
+            reason: reason.into(),
+        }
     }
 }
 

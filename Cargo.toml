@@ -1,7 +1,38 @@
 [package]
-name = "xgboost_rs"
+name = "xgboost-cubecl"
 version = "0.1.0"
 edition = "2024"
+description = "Pure Rust implementation of XGBoost, with one set of CubeCL kernels for CPU, Vulkan, Metal and CUDA"
+license = "Apache-2.0"
+repository = "https://github.com/BectorVoom/xgboost_rs"
+readme = "README.md"
+keywords = ["xgboost", "gradient-boosting", "machine-learning", "gpu", "cubecl"]
+categories = ["science", "algorithms"]
+# Keep the published crate to what builds and tests it: the planning notes,
+# Kaggle/benchmark tooling and design docs stay in the repository only.
+include = [
+    "/src/**",
+    "/tests/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/cubecl.toml",
+    "/README.md",
+    "/LICENSE",
+]
+
+[lints.clippy]
+# The numerical code is ported line for line from XGBoost so that models match
+# bit for bit, and these lints ask for rewrites that would change that:
+# `!(a < b)` is how XGBoost lets NaN through a comparison, `f32::clamp` panics
+# on a NaN bound and orders NaN differently from `max(min(..))`, and the
+# indexed loops walk several parallel arrays by the same index as the C++ does.
+neg_cmp_op_on_partial_ord = "allow"
+manual_clamp = "allow"
+needless_range_loop = "allow"
+# Kept as written: boxing the boosters would put an indirection on every
+# prediction, and the tuple types are local to one function each.
+large_enum_variant = "allow"
+type_complexity = "allow"
 
 [dependencies]
 anyhow = { version = "1.0.104", optional = true }
@@ -48,7 +79,7 @@ metal = ["gpu", "cubecl/wgpu-msl"]
 cuda = ["gpu", "cubecl/cuda", "dep:cudarc"]
 
 [[bin]]
-name = "xgboost_rs"
+name = "xgboost-cubecl"
 path = "src/main.rs"
 required-features = ["gpu"]
 

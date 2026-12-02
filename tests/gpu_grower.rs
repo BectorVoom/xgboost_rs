@@ -10,21 +10,21 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
-use xgboost_rs::data::cuts::build_cuts;
-use xgboost_rs::data::gradient_index::build_gradient_index;
-use xgboost_rs::objective::GradientPair;
-use xgboost_rs::gpu::grower::GpuHistGrower;
-use xgboost_rs::parameters::{GeneralParameters, LearningTaskParameters};
-use xgboost_rs::tree::hist::HistGrower;
-use xgboost_rs::tree::model::RegTree;
-use xgboost_rs::tree::param::{GrowPolicy, TrainParam};
-use xgboost_rs::{Context, DMatrix};
+use xgboost_cubecl::data::cuts::build_cuts;
+use xgboost_cubecl::data::gradient_index::build_gradient_index;
+use xgboost_cubecl::gpu::DefaultRuntime as R;
+use xgboost_cubecl::gpu::grower::GpuHistGrower;
+use xgboost_cubecl::objective::GradientPair;
+use xgboost_cubecl::parameters::{GeneralParameters, LearningTaskParameters};
+use xgboost_cubecl::tree::hist::HistGrower;
+use xgboost_cubecl::tree::model::RegTree;
+use xgboost_cubecl::tree::param::{GrowPolicy, TrainParam};
+use xgboost_cubecl::{Context, DMatrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
 fn client() -> ComputeClient<R> {
-    xgboost_rs::gpu::default_client(0)
+    xgboost_cubecl::gpu::default_client(0)
 }
 
 struct Rng(u64);
@@ -43,25 +43,43 @@ impl Rng {
 fn data(rows: usize, cols: usize, missing: f32, seed: u64) -> (DMatrix, Vec<GradientPair>) {
     let mut rng = Rng(seed);
     let x: Vec<f32> = (0..rows * cols)
-        .map(|_| if rng.next_f32() < missing { f32::NAN } else { rng.next_f32() * 4.0 - 2.0 })
+        .map(|_| {
+            if rng.next_f32() < missing {
+                f32::NAN
+            } else {
+                rng.next_f32() * 4.0 - 2.0
+            }
+        })
         .collect();
     let y: Vec<f32> = (0..rows)
         .map(|r| {
             let row = &x[r * cols..(r + 1) * cols];
-            row.iter().enumerate().filter(|(_, v)| v.is_finite()).map(|(c, v)| v / (c + 1) as f32).sum()
+            row.iter()
+                .enumerate()
+                .filter(|(_, v)| v.is_finite())
+                .map(|(c, v)| v / (c + 1) as f32)
+                .sum()
         })
         .collect();
     let mut d = DMatrix::from_dense(&x, rows, cols, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
 
     // Squared-error gradients around a zero base score.
-    let gpair: Vec<GradientPair> =
-        y.iter().map(|&t| GradientPair { grad: -t, hess: 1.0 }).collect();
+    let gpair: Vec<GradientPair> = y
+        .iter()
+        .map(|&t| GradientPair {
+            grad: -t,
+            hess: 1.0,
+        })
+        .collect();
     (d, gpair)
 }
 
 fn context() -> Context {
-    Context::new(&GeneralParameters::default(), &LearningTaskParameters::default())
+    Context::new(
+        &GeneralParameters::default(),
+        &LearningTaskParameters::default(),
+    )
 }
 
 /// Grow the same tree both ways and compare.
@@ -79,8 +97,7 @@ fn compare(dmat: &DMatrix, gpair: &[GradientPair], param: TrainParam, max_bin: u
 
     let mut gpu_tree = RegTree::new(dmat.num_col());
     let mut gpu_ctx = context();
-    let mut gpu =
-        GpuHistGrower::<R>::new(client(), dmat, cuts.clone(), param.clone()).unwrap();
+    let mut gpu = GpuHistGrower::<R>::new(client(), dmat, cuts.clone(), param.clone()).unwrap();
     gpu.grow(gpair, &mut gpu_tree, gpu_ctx.rng()).unwrap();
 
     assert_eq!(gpu_tree.num_nodes(), cpu_tree.num_nodes(), "node count");
@@ -96,7 +113,10 @@ fn compare(dmat: &DMatrix, gpair: &[GradientPair], param: TrainParam, max_bin: u
             );
         } else {
             assert_eq!(g.split_index, c.split_index, "node {nid} split feature");
-            assert_eq!(g.default_left, c.default_left, "node {nid} default direction");
+            assert_eq!(
+                g.default_left, c.default_left,
+                "node {nid} default direction"
+            );
             assert_eq!(g.value, c.value, "node {nid} threshold");
             assert_eq!(g.left, c.left, "node {nid} left child");
             assert_eq!(g.right, c.right, "node {nid} right child");
@@ -108,9 +128,9 @@ fn compare(dmat: &DMatrix, gpair: &[GradientPair], param: TrainParam, max_bin: u
 /// XGBoost's `double`, so a backend with no `f64` cannot run them and refuses
 /// at construction with `Error::NoF64Support`. Metal is that backend: MSL has
 /// no `double` at all. Nothing to compare there — see
-/// `xgboost_rs::gpu::supports_f64`.
+/// `xgboost_cubecl::gpu::supports_f64`.
 fn has_f64() -> bool {
-    xgboost_rs::gpu::supports_f64(&xgboost_rs::gpu::default_client(0))
+    xgboost_cubecl::gpu::supports_f64(&xgboost_cubecl::gpu::default_client(0))
 }
 
 #[test]
@@ -129,7 +149,15 @@ fn missing_values_match() {
 fn honours_max_depth() {
     let (d, gpair) = data(1500, 5, 0.0, 13);
     for max_depth in [1i32, 2, 3, 8] {
-        compare(&d, &gpair, TrainParam { max_depth, ..Default::default() }, 32);
+        compare(
+            &d,
+            &gpair,
+            TrainParam {
+                max_depth,
+                ..Default::default()
+            },
+            32,
+        );
     }
 }
 
@@ -154,9 +182,12 @@ fn honours_lossguide_and_max_leaves() {
 #[test]
 fn honours_the_regularisation_knobs() {
     let (d, gpair) = data(1500, 5, 0.1, 19);
-    for (lambda, alpha, gamma) in
-        [(0.0f32, 0.0f32, 0.0f32), (5.0, 0.0, 0.0), (1.0, 2.0, 0.0), (1.0, 0.0, 0.5)]
-    {
+    for (lambda, alpha, gamma) in [
+        (0.0f32, 0.0f32, 0.0f32),
+        (5.0, 0.0, 0.0),
+        (1.0, 2.0, 0.0),
+        (1.0, 0.0, 0.5),
+    ] {
         compare(
             &d,
             &gpair,
@@ -175,16 +206,32 @@ fn honours_the_regularisation_knobs() {
 fn honours_min_child_weight_and_max_delta_step() {
     let (d, gpair) = data(1500, 5, 0.0, 23);
     for mcw in [0.0f32, 1.0, 20.0, 200.0] {
-        compare(&d, &gpair, TrainParam { min_child_weight: mcw, ..Default::default() }, 32);
+        compare(
+            &d,
+            &gpair,
+            TrainParam {
+                min_child_weight: mcw,
+                ..Default::default()
+            },
+            32,
+        );
     }
     for mds in [0.5f32, 2.0] {
-        compare(&d, &gpair, TrainParam { max_delta_step: mds, ..Default::default() }, 32);
+        compare(
+            &d,
+            &gpair,
+            TrainParam {
+                max_delta_step: mds,
+                ..Default::default()
+            },
+            32,
+        );
     }
 }
 
 #[test]
 fn honours_monotone_constraints() {
-    use xgboost_rs::parameters::MonotoneConstraint;
+    use xgboost_cubecl::parameters::MonotoneConstraint;
     let (d, gpair) = data(1500, 4, 0.0, 29);
     let c = vec![
         MonotoneConstraint::Increasing,
@@ -192,7 +239,15 @@ fn honours_monotone_constraints() {
         MonotoneConstraint::Decreasing,
         MonotoneConstraint::Unconstrained,
     ];
-    compare(&d, &gpair, TrainParam { monotone_constraints: c, ..Default::default() }, 32);
+    compare(
+        &d,
+        &gpair,
+        TrainParam {
+            monotone_constraints: c,
+            ..Default::default()
+        },
+        32,
+    );
 }
 
 #[test]
@@ -240,11 +295,16 @@ fn leaf_segments_cover_every_row_once() {
             seen[rid as usize] += 1;
             // Walking the tree must land the row in the same leaf.
             let (indices, values) = d.row(rid as usize);
-            let walked = tree.leaf_index(|f| {
-                indices.iter().position(|&i| i == f).map(|k| values[k])
-            });
-            assert_eq!(walked, nid, "row {rid} walks to {walked}, segment says {nid}");
+            let walked =
+                tree.leaf_index(|f| indices.iter().position(|&i| i == f).map(|k| values[k]));
+            assert_eq!(
+                walked, nid,
+                "row {rid} walks to {walked}, segment says {nid}"
+            );
         }
     }
-    assert!(seen.iter().all(|&c| c == 1), "every row belongs to exactly one leaf");
+    assert!(
+        seen.iter().all(|&c| c == 1),
+        "every row belongs to exactly one leaf"
+    );
 }

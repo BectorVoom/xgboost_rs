@@ -111,7 +111,10 @@ mod tests {
         assert!(goes_left(&bits, -1.0));
         assert!(goes_left(&bits, f32::NAN));
         assert!(goes_left(&bits, OUT_OF_RANGE_CAT));
-        assert!(!goes_left(&bits, 0.0), "an in-range category still reads its bit");
+        assert!(
+            !goes_left(&bits, 0.0),
+            "an in-range category still reads its bit"
+        );
     }
 
     #[test]

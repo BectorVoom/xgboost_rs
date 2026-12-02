@@ -180,8 +180,14 @@ mod tests {
         let a = cs.feature_set(0, &mut rng);
         let b = cs.feature_set(3, &mut rng);
         assert_eq!(a.len(), 5);
-        assert_eq!(*a, *b, "without level or node sampling every node shares the tree set");
-        assert!(a.windows(2).all(|w| w[0] < w[1]), "must be ascending and unique");
+        assert_eq!(
+            *a, *b,
+            "without level or node sampling every node shares the tree set"
+        );
+        assert!(
+            a.windows(2).all(|w| w[0] < w[1]),
+            "must be ascending and unique"
+        );
     }
 
     #[test]
@@ -214,7 +220,10 @@ mod tests {
         assert_eq!(tree.len(), 32);
         let node = cs.feature_set(0, &mut rng);
         assert_eq!(node.len(), 8, "0.5 * 0.5 * 0.5 of 64");
-        assert!(node.iter().all(|f| tree.contains(f)), "a node samples inside its tree set");
+        assert!(
+            node.iter().all(|f| tree.contains(f)),
+            "a node samples inside its tree set"
+        );
     }
 
     #[test]
@@ -231,7 +240,10 @@ mod tests {
         let first_tree_d0 = cs.feature_set(0, &mut rng);
         cs.reset(10, &mut rng);
         let second_tree_d0 = cs.feature_set(0, &mut rng);
-        assert_ne!(*first_tree_d0, *second_tree_d0, "level caches must not survive a reset");
+        assert_ne!(
+            *first_tree_d0, *second_tree_d0,
+            "level caches must not survive a reset"
+        );
     }
 
     #[test]
@@ -272,7 +284,10 @@ mod tests {
         let set = cs.feature_set(0, &mut rng);
 
         assert_eq!(set.len(), 4, "the ratio decides the size, not the weights");
-        assert!(set.windows(2).all(|w| w[0] < w[1]), "ascending and unique: {set:?}");
+        assert!(
+            set.windows(2).all(|w| w[0] < w[1]),
+            "ascending and unique: {set:?}"
+        );
         assert!(set.iter().all(|&f| f < 8));
     }
 
@@ -295,7 +310,10 @@ mod tests {
     fn a_zero_weight_is_last_in_line_but_not_forbidden() {
         let weights = [0.0, 1.0, 1.0, 1.0];
         let counts = survival_counts(&weights, 0.5, 400);
-        assert!(counts[0] < counts[1] / 10, "a zero weight should be rare, got {counts:?}");
+        assert!(
+            counts[0] < counts[1] / 10,
+            "a zero weight should be rare, got {counts:?}"
+        );
         assert!(
             counts[1..].iter().all(|&c| c > 0),
             "the weighted features must still be drawn, got {counts:?}"
@@ -310,7 +328,10 @@ mod tests {
         let expected: i32 = 1200 * 3 / 6;
         for (f, &c) in counts.iter().enumerate() {
             let drift = (c as i32 - expected).abs();
-            assert!(drift < expected / 4, "feature {f}: {c} vs ~{expected} ({counts:?})");
+            assert!(
+                drift < expected / 4,
+                "feature {f}: {c} vs ~{expected} ({counts:?})"
+            );
         }
     }
 

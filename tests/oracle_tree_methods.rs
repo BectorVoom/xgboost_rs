@@ -20,12 +20,12 @@ mod common;
 
 use common::{f32_array, load_data, load_json};
 use serde_json::Value;
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     BoosterParameters, BoosterType, EvalMetric, GeneralParameters, LearningTaskParameters,
     LinearBoosterParameters, LinearUpdater, Objective, ProcessType, TrainingParameters,
     TreeBoosterParameters, TreeMethod, TreeUpdaterName, VerboseEval, Verbosity,
 };
-use xgboost_rs::{Booster, DMatrix, api};
+use xgboost_cubecl::{Booster, DMatrix, api};
 
 /// Cases whose fixture holds a tree ensemble, as `(case name, dataset name)`.
 const TREE_CASES: &[&str] = &[
@@ -66,8 +66,11 @@ fn params_from(fixture: &Value) -> TrainingParameters {
         other => panic!("fixture uses an objective this test does not build: {other}"),
     };
     let metric: EvalMetric = text("eval_metric").unwrap_or("rmse").parse().unwrap();
-    let learning =
-        LearningTaskParameters { objective, eval_metric: vec![metric], ..Default::default() };
+    let learning = LearningTaskParameters {
+        objective,
+        eval_metric: vec![metric],
+        ..Default::default()
+    };
 
     let booster = if text("booster") == Some("gblinear") {
         let updater = match text("updater").unwrap_or("shotgun") {
@@ -149,7 +152,10 @@ fn train_case(case: &str) -> (Booster, api::EvalHistory, Value, DMatrix) {
 
 fn trees_of(booster: &Booster) -> Vec<Value> {
     let model: Value = serde_json::from_str(&booster.save_model()).unwrap();
-    model["learner"]["gradient_booster"]["model"]["trees"].as_array().unwrap().clone()
+    model["learner"]["gradient_booster"]["model"]["trees"]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 #[test]
@@ -161,9 +167,13 @@ fn tree_structure_matches_xgboost_exactly() {
         assert_eq!(got.len(), want.len(), "{case}: tree count differs");
 
         for (t, (g, w)) in got.iter().zip(want).enumerate() {
-            for key in
-                ["left_children", "right_children", "parents", "split_indices", "default_left"]
-            {
+            for key in [
+                "left_children",
+                "right_children",
+                "parents",
+                "split_indices",
+                "default_left",
+            ] {
                 assert_eq!(g[key], w[key], "{case}: tree {t} `{key}` differs");
             }
             // Pruning retires node slots rather than renumbering around them,
@@ -189,10 +199,17 @@ fn tree_structure_matches_xgboost_exactly() {
 fn predictions_match_xgboost_within_tolerance() {
     for &case in TREE_CASES.iter().chain(LINEAR_CASES) {
         let (booster, _, fixture, dmat) = train_case(case);
-        for (kind, got) in
-            [("prediction", booster.predict(&dmat)), ("margin", booster.predict_margin(&dmat))]
-        {
-            let want = f32_array(&fixture[if kind == "margin" { "margins" } else { "predictions" }]);
+        for (kind, got) in [
+            ("prediction", booster.predict(&dmat)),
+            ("margin", booster.predict_margin(&dmat)),
+        ] {
+            let want = f32_array(
+                &fixture[if kind == "margin" {
+                    "margins"
+                } else {
+                    "predictions"
+                }],
+            );
             assert_eq!(got.len(), want.len(), "{case}: {kind} count differs");
             for (i, (a, b)) in got.iter().zip(&want).enumerate() {
                 assert!(
@@ -208,8 +225,12 @@ fn predictions_match_xgboost_within_tolerance() {
 fn the_metric_history_matches_xgboost_round_by_round() {
     for &case in TREE_CASES.iter().chain(LINEAR_CASES) {
         let (_, history, fixture, _) = train_case(case);
-        let want: Vec<f64> =
-            fixture["metric_history"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let want: Vec<f64> = fixture["metric_history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
         assert_eq!(history.len(), want.len(), "{case}: round count differs");
         for (i, (round, w)) in history.iter().zip(&want).enumerate() {
             let got = round[0].1;
@@ -243,7 +264,10 @@ fn linear_weights_match_xgboost() {
         let want = f32_array(&fixture["weights"]);
         assert_eq!(got.len(), want.len(), "{case}: weight count differs");
         for (i, (a, b)) in got.iter().zip(&want).enumerate() {
-            assert!((a - b).abs() <= 1e-4 * b.abs().max(1.0), "{case}: weight {i}: {a} != {b}");
+            assert!(
+                (a - b).abs() <= 1e-4 * b.abs().max(1.0),
+                "{case}: weight {i}: {a} != {b}"
+            );
         }
     }
 }
@@ -255,8 +279,15 @@ fn an_update_round_rewrites_rather_than_grows() {
     let (base, _, _, _) = train_case("update_base");
     for case in ["update_refresh", "update_prune", "update_refresh_prune"] {
         let (updated, _, _, _) = train_case(case);
-        assert_eq!(updated.num_trees(), base.num_trees(), "{case} changed the tree count");
+        assert_eq!(
+            updated.num_trees(),
+            base.num_trees(),
+            "{case} changed the tree count"
+        );
     }
     let (continued, _, _, _) = train_case("update_continued");
-    assert!(continued.num_trees() > base.num_trees(), "continued training must add trees");
+    assert!(
+        continued.num_trees() > base.num_trees(),
+        "continued training must add trees"
+    );
 }

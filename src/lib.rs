@@ -7,7 +7,7 @@
 //! and every evaluation metric:
 //!
 //! ```no_run
-//! use xgboost_rs::{DMatrix, api, parameters::TrainingParameters};
+//! use xgboost_cubecl::{DMatrix, api, parameters::TrainingParameters};
 //!
 //! let mut dtrain = DMatrix::from_dense(&[0.0, 1.0, 2.0, 3.0], 2, 2, f32::NAN)?;
 //! dtrain.set_labels(&[0.5, 1.5])?;
@@ -17,7 +17,7 @@
 //!
 //! let preds = booster.predict(&dtrain);
 //! let model = booster.save_model(); // XGBoost's JSON format
-//! # Ok::<(), xgboost_rs::Error>(())
+//! # Ok::<(), xgboost_cubecl::Error>(())
 //! ```
 //!
 //! ## Layers
@@ -198,10 +198,13 @@
 pub mod api;
 pub mod context;
 pub mod data;
-pub mod phases;
 pub mod error;
 pub mod gbm;
+// Inside `#[cube]` kernels, `.into()` on a literal and nested `if`s on a
+// `#[comptime]` flag are what the CubeCL macro expands into device code;
+// clippy sees them as plain Rust and asks for rewrites the macro cannot take.
 #[cfg(feature = "gpu")]
+#[allow(clippy::useless_conversion, clippy::collapsible_if)]
 pub mod gpu;
 pub mod learner;
 pub mod linear;
@@ -209,6 +212,7 @@ pub mod metric;
 pub mod model_io;
 pub mod objective;
 pub mod parameters;
+pub mod phases;
 pub mod predictor;
 #[cfg(feature = "gpu")]
 pub mod reference;

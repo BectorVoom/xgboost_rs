@@ -73,7 +73,10 @@ impl TrainingParameters {
         if let Some(rounds) = self.early_stopping_rounds
             && rounds == 0
         {
-            return Err(Error::invalid("early_stopping_rounds", "must be >= 1 when set"));
+            return Err(Error::invalid(
+                "early_stopping_rounds",
+                "must be >= 1 when set",
+            ));
         }
         if let VerboseEval::Every(0) = self.verbose_eval {
             return Err(Error::invalid(
@@ -144,11 +147,27 @@ mod tests {
 
     #[test]
     fn rejects_degenerate_loop_controls() {
-        assert!(TrainingParameters::builder().num_boost_round(0).build().is_err());
-        assert!(TrainingParameters::builder().early_stopping_rounds(0).build().is_err());
         assert!(
-            TrainingParameters::builder().verbose_eval(VerboseEval::Every(0)).build().is_err()
+            TrainingParameters::builder()
+                .num_boost_round(0)
+                .build()
+                .is_err()
         );
-        TrainingParameters::builder().verbose_eval(VerboseEval::Silent).build().unwrap();
+        assert!(
+            TrainingParameters::builder()
+                .early_stopping_rounds(0)
+                .build()
+                .is_err()
+        );
+        assert!(
+            TrainingParameters::builder()
+                .verbose_eval(VerboseEval::Every(0))
+                .build()
+                .is_err()
+        );
+        TrainingParameters::builder()
+            .verbose_eval(VerboseEval::Silent)
+            .build()
+            .unwrap();
     }
 }

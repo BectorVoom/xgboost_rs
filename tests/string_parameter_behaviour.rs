@@ -15,7 +15,7 @@
 
 use std::str::FromStr;
 
-use xgboost_rs::parameters::{
+use xgboost_cubecl::parameters::{
     AftDistribution, BoosterParameters, BoosterType, DartNormalizeType, DartParameters,
     DartSampleType, DefaultDirection, Device, EvalMetric, FeatureSelector, GeneralParameters,
     GrowPolicy, LambdaRankPairMethod, LambdaRankParameters, LearningTaskParameters,
@@ -23,7 +23,7 @@ use xgboost_rs::parameters::{
     ProcessType, SamplingMethod, SyclKind, ToConfig, TrainingParameters, TreeBoosterParameters,
     TreeMethod, TreeUpdaterName, UpdaterDevice, VerboseEval, Verbosity,
 };
-use xgboost_rs::{DMatrix, api};
+use xgboost_cubecl::{DMatrix, api};
 
 /// A matrix whose label depends on every feature, so a parameter that changes
 /// which features or which nodes a tree uses has something to change.
@@ -41,7 +41,10 @@ fn rich_data(rows: usize, cols: usize) -> DMatrix {
             let row = &x[r * cols..(r + 1) * cols];
             // Every feature contributes, and a product term gives interaction
             // constraints something to forbid.
-            row.iter().enumerate().map(|(c, v)| v / (c + 1) as f32).sum::<f32>()
+            row.iter()
+                .enumerate()
+                .map(|(c, v)| v / (c + 1) as f32)
+                .sum::<f32>()
                 + row[0] * row[cols - 1]
         })
         .collect();
@@ -63,7 +66,13 @@ fn sparse_data(rows: usize, cols: usize) -> DMatrix {
     };
     let mut x: Vec<f32> = (0..rows * cols).map(|_| next()).collect();
     let y: Vec<f32> = (0..rows)
-        .map(|r| x[r * cols..(r + 1) * cols].iter().enumerate().map(|(c, v)| v / (c + 1) as f32).sum())
+        .map(|r| {
+            x[r * cols..(r + 1) * cols]
+                .iter()
+                .enumerate()
+                .map(|(c, v)| v / (c + 1) as f32)
+                .sum()
+        })
         .collect();
     for (i, v) in x.iter_mut().enumerate() {
         if (i * 7919) % 4 == 0 {
@@ -108,7 +117,10 @@ fn training(learning: LearningTaskParameters, tree: TreeBoosterParameters) -> Tr
     TrainingParameters {
         booster: BoosterParameters {
             booster: BoosterType::Gbtree(tree),
-            general: GeneralParameters { verbosity: Verbosity::Silent, ..Default::default() },
+            general: GeneralParameters {
+                verbosity: Verbosity::Silent,
+                ..Default::default()
+            },
             learning,
         },
         num_boost_round: 2,
@@ -122,7 +134,10 @@ fn run(p: &TrainingParameters, d: &DMatrix) -> Result<String, String> {
     match api::train(p, d, &[(d, "eval")]) {
         Ok((booster, _)) => {
             let json: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
-            Ok(json["learner"]["objective"]["name"].as_str().unwrap().to_owned())
+            Ok(json["learner"]["objective"]["name"]
+                .as_str()
+                .unwrap()
+                .to_owned())
         }
         Err(e) => Err(e.to_string()),
     }
@@ -133,13 +148,13 @@ fn run(p: &TrainingParameters, d: &DMatrix) -> Result<String, String> {
 /// Every `objective` spelling must train, and the model must record the
 /// objective the caller asked for rather than a fallback.
 /// A backend with no `f64` refuses every device fit by name (Metal — MSL has no
-/// `double`; see `xgboost_rs::gpu::supports_f64`). That is a statement about
+/// `double`; see `xgboost_cubecl::gpu::supports_f64`). That is a statement about
 /// the backend, not about the spelling under test, so these tests accept it
 /// wherever they would otherwise require a device fit to run.
-fn refused_for_no_f64(e: &xgboost_rs::Error) -> bool {
+fn refused_for_no_f64(e: &xgboost_cubecl::Error) -> bool {
     #[cfg(feature = "gpu")]
     {
-        matches!(e, xgboost_rs::Error::NoF64Support)
+        matches!(e, xgboost_cubecl::Error::NoF64Support)
     }
     #[cfg(not(feature = "gpu"))]
     {
@@ -159,12 +174,20 @@ fn every_objective_spelling_reaches_the_fit() {
         Objective::RegLogistic,
         Objective::RegPseudoHuberError { huber_slope: 1.0 },
         Objective::RegAbsoluteError,
-        Objective::RegQuantileError { quantile_alpha: vec![0.5] },
-        Objective::RegExpectileError { expectile_alpha: vec![0.5] },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.5],
+        },
+        Objective::RegExpectileError {
+            expectile_alpha: vec![0.5],
+        },
         Objective::RegGamma,
-        Objective::RegTweedie { tweedie_variance_power: 1.5 },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.5,
+        },
         Objective::RegLinear,
-        Objective::CountPoisson { max_delta_step: 0.7 },
+        Objective::CountPoisson {
+            max_delta_step: 0.7,
+        },
         Objective::SurvivalCox,
         Objective::SurvivalAft {
             aft_loss_distribution: AftDistribution::Normal,
@@ -191,16 +214,25 @@ fn every_objective_spelling_reaches_the_fit() {
         };
 
         let p = training(
-            LearningTaskParameters { objective: objective.clone(), ..Default::default() },
+            LearningTaskParameters {
+                objective: objective.clone(),
+                ..Default::default()
+            },
             TreeBoosterParameters::default(),
         );
         match run(&p, &d) {
             Ok(recorded) => {
                 // `reg:linear` is the deprecated spelling of squared error and
                 // records the objective it really is.
-                let expected =
-                    if spelling == "reg:linear" { "reg:squarederror" } else { spelling };
-                assert_eq!(recorded, expected, "`{spelling}` recorded the wrong objective");
+                let expected = if spelling == "reg:linear" {
+                    "reg:squarederror"
+                } else {
+                    spelling
+                };
+                assert_eq!(
+                    recorded, expected,
+                    "`{spelling}` recorded the wrong objective"
+                );
             }
             Err(e) => panic!("`{spelling}` was rejected: {e}"),
         }
@@ -251,7 +283,10 @@ fn objective_spellings_are_exactly_the_upstream_ones() {
         "rank:pair",
         "reg:squarederror\n",
     ] {
-        assert!(Objective::from_str(bad).is_err(), "`{bad}` should not parse as an objective");
+        assert!(
+            Objective::from_str(bad).is_err(),
+            "`{bad}` should not parse as an objective"
+        );
     }
 }
 
@@ -313,7 +348,10 @@ fn every_eval_metric_pattern_is_reported_under_its_own_name() {
         );
 
         let p = training(
-            LearningTaskParameters { eval_metric: vec![metric], ..Default::default() },
+            LearningTaskParameters {
+                eval_metric: vec![metric],
+                ..Default::default()
+            },
             TreeBoosterParameters::default(),
         );
         let (_, history) =
@@ -342,21 +380,34 @@ fn the_tweedie_metric_is_singular_at_a_variance_power_of_one() {
 
     let d = universal_data(100);
     let p = training(
-        LearningTaskParameters { eval_metric: vec![metric], ..Default::default() },
+        LearningTaskParameters {
+            eval_metric: vec![metric],
+            ..Default::default()
+        },
         TreeBoosterParameters::default(),
     );
     let (_, history) = api::train(&p, &d, &[(&d, "eval")]).unwrap();
-    assert!(!history[0][0].1.is_finite(), "the singularity should not be papered over");
+    assert!(
+        !history[0][0].1.is_finite(),
+        "the singularity should not be papered over"
+    );
 
     // Anywhere else in the range it is a real score.
     for rho in ["1.1", "1.5", "1.9"] {
         let metric = EvalMetric::from_str(&format!("tweedie-nloglik@{rho}")).unwrap();
         let p = training(
-            LearningTaskParameters { eval_metric: vec![metric], ..Default::default() },
+            LearningTaskParameters {
+                eval_metric: vec![metric],
+                ..Default::default()
+            },
             TreeBoosterParameters::default(),
         );
         let (_, history) = api::train(&p, &d, &[(&d, "eval")]).unwrap();
-        assert!(history[0][0].1.is_finite(), "rho {rho} scored {}", history[0][0].1);
+        assert!(
+            history[0][0].1.is_finite(),
+            "rho {rho} scored {}",
+            history[0][0].1
+        );
     }
 }
 
@@ -417,7 +468,10 @@ fn malformed_metric_arguments_are_rejected() {
         "aucroc",
         "NDCG",
     ] {
-        assert!(EvalMetric::from_str(bad).is_err(), "`{bad}` should not parse as a metric");
+        assert!(
+            EvalMetric::from_str(bad).is_err(),
+            "`{bad}` should not parse as a metric"
+        );
     }
 }
 
@@ -427,11 +481,17 @@ fn malformed_metric_arguments_are_rejected() {
 fn the_trailing_minus_is_parsed_only_for_the_ranking_metrics() {
     assert_eq!(
         EvalMetric::from_str("ndcg@5-").unwrap(),
-        EvalMetric::Ndcg { top_n: Some(5), minus: true }
+        EvalMetric::Ndcg {
+            top_n: Some(5),
+            minus: true
+        }
     );
     assert_eq!(
         EvalMetric::from_str("map-").unwrap(),
-        EvalMetric::Map { top_n: None, minus: true }
+        EvalMetric::Map {
+            top_n: None,
+            minus: true
+        }
     );
     // A metric that has no minus variant does not gain one.
     assert!(EvalMetric::from_str("rmse-").is_err());
@@ -448,10 +508,15 @@ fn a_metric_list_is_emitted_and_evaluated_in_order() {
         EvalMetric::Logloss,
         EvalMetric::Auc,
         EvalMetric::ErrorAt(0.7),
-        EvalMetric::Ndcg { top_n: Some(3), minus: true },
+        EvalMetric::Ndcg {
+            top_n: Some(3),
+            minus: true,
+        },
     ];
-    let learning =
-        LearningTaskParameters { eval_metric: metrics.clone(), ..Default::default() };
+    let learning = LearningTaskParameters {
+        eval_metric: metrics.clone(),
+        ..Default::default()
+    };
     assert_eq!(
         learning.to_config_map()["eval_metric"],
         "logloss,auc,error@0.7,ndcg@3-",
@@ -460,8 +525,10 @@ fn a_metric_list_is_emitted_and_evaluated_in_order() {
 
     let p = training(learning, TreeBoosterParameters::default());
     let (_, history) = api::train(&p, &d, &[(&d, "eval")]).unwrap();
-    let names: Vec<String> =
-        history[0].iter().map(|(n, _)| n.trim_start_matches("eval-").to_owned()).collect();
+    let names: Vec<String> = history[0]
+        .iter()
+        .map(|(n, _)| n.trim_start_matches("eval-").to_owned())
+        .collect();
     assert_eq!(names, ["logloss", "auc", "error@0.7", "ndcg@3-"]);
 }
 
@@ -510,9 +577,16 @@ fn every_device_spelling_is_honoured_or_rejected_by_name() {
 
     for (spelling, normalised, trains) in cases {
         let device = Device::from_str(spelling).unwrap_or_else(|e| panic!("{spelling}: {e}"));
-        assert_eq!(device.to_string(), normalised, "`{spelling}` normalised wrongly");
+        assert_eq!(
+            device.to_string(),
+            normalised,
+            "`{spelling}` normalised wrongly"
+        );
 
-        let mut p = training(LearningTaskParameters::default(), TreeBoosterParameters::default());
+        let mut p = training(
+            LearningTaskParameters::default(),
+            TreeBoosterParameters::default(),
+        );
         p.booster.general.device = device;
         assert_eq!(p.booster.general.to_config_map()["device"], normalised);
 
@@ -529,17 +603,31 @@ fn every_device_spelling_is_honoured_or_rejected_by_name() {
         }
     }
 
-    for bad in ["", " ", "CPU", "cuda:", "cuda:-1", "cuda:x", "sycl:tpu", "tpu", "cpu:0"] {
-        assert!(Device::from_str(bad).is_err(), "`{bad}` should not parse as a device");
+    for bad in [
+        "", " ", "CPU", "cuda:", "cuda:-1", "cuda:x", "sycl:tpu", "tpu", "cpu:0",
+    ] {
+        assert!(
+            Device::from_str(bad).is_err(),
+            "`{bad}` should not parse as a device"
+        );
     }
 }
 
 /// The SYCL device kinds each keep their own spelling.
 #[test]
 fn every_sycl_kind_keeps_its_spelling() {
-    assert_eq!(Device::from_str("sycl").unwrap(), Device::Sycl(SyclKind::Default, None));
-    assert_eq!(Device::from_str("sycl:cpu").unwrap(), Device::Sycl(SyclKind::Cpu, None));
-    assert_eq!(Device::from_str("sycl:gpu:2").unwrap(), Device::Sycl(SyclKind::Gpu, Some(2)));
+    assert_eq!(
+        Device::from_str("sycl").unwrap(),
+        Device::Sycl(SyclKind::Default, None)
+    );
+    assert_eq!(
+        Device::from_str("sycl:cpu").unwrap(),
+        Device::Sycl(SyclKind::Cpu, None)
+    );
+    assert_eq!(
+        Device::from_str("sycl:gpu:2").unwrap(),
+        Device::Sycl(SyclKind::Gpu, Some(2))
+    );
 }
 
 // ----------------------------------------------------- tree enumerations ----
@@ -557,14 +645,20 @@ fn every_tree_method_spelling_builds_its_own_model() {
     for &method in TreeMethod::ALL {
         let p = training(
             LearningTaskParameters::default(),
-            TreeBoosterParameters { tree_method: method, ..Default::default() },
+            TreeBoosterParameters {
+                tree_method: method,
+                ..Default::default()
+            },
         );
         let (booster, _) =
             api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("`{method}` must train: {e}"));
         models.insert(method.as_str(), booster.save_model());
     }
     assert_eq!(models["auto"], models["hist"], "`auto` resolves to `hist`");
-    assert_ne!(models["hist"], models["exact"], "`exact` must be its own algorithm");
+    assert_ne!(
+        models["hist"], models["exact"],
+        "`exact` must be its own algorithm"
+    );
     assert_ne!(models["exact"], models["approx"]);
 
     // `approx` sketches its quantiles weighted by the hessian. Under
@@ -572,7 +666,10 @@ fn every_tree_method_spelling_builds_its_own_model() {
     // builds and the two methods must coincide exactly — the same equality
     // upstream has, and worth pinning so a future change to the weighting is
     // not mistaken for noise.
-    assert_eq!(models["hist"], models["approx"], "a constant hessian makes approx == hist");
+    assert_eq!(
+        models["hist"], models["approx"],
+        "a constant hessian makes approx == hist"
+    );
 
     // Give the hessian something to vary and they must part company.
     let binary = universal_data(600);
@@ -583,11 +680,18 @@ fn every_tree_method_spelling_builds_its_own_model() {
                 objective: Objective::BinaryLogistic,
                 ..Default::default()
             },
-            TreeBoosterParameters { tree_method: method, max_bin: 16, ..Default::default() },
+            TreeBoosterParameters {
+                tree_method: method,
+                max_bin: 16,
+                ..Default::default()
+            },
         );
         varying.push(api::train(&p, &binary, &[]).unwrap().0.save_model());
     }
-    assert_ne!(varying[0], varying[1], "a varying hessian must move the approx cuts");
+    assert_ne!(
+        varying[0], varying[1],
+        "a varying hessian must move the approx cuts"
+    );
 }
 
 /// `exact` grows level by level and has no other stopping rule, so an
@@ -625,7 +729,12 @@ fn both_grow_policy_spellings_build_different_trees() {
                 ..Default::default()
             },
         );
-        models.push(api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{policy}: {e}")).0.save_model());
+        models.push(
+            api::train(&p, &d, &[])
+                .unwrap_or_else(|e| panic!("{policy}: {e}"))
+                .0
+                .save_model(),
+        );
     }
     assert_ne!(models[0], models[1], "the two growth orders must differ");
 }
@@ -638,9 +747,18 @@ fn both_sampling_method_spellings_select_a_sampler() {
     for &method in SamplingMethod::ALL {
         let p = training(
             LearningTaskParameters::default(),
-            TreeBoosterParameters { subsample: 0.5, sampling_method: method, ..Default::default() },
+            TreeBoosterParameters {
+                subsample: 0.5,
+                sampling_method: method,
+                ..Default::default()
+            },
         );
-        models.push(api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{method}: {e}")).0.save_model());
+        models.push(
+            api::train(&p, &d, &[])
+                .unwrap_or_else(|e| panic!("{method}: {e}"))
+                .0
+                .save_model(),
+        );
     }
     assert_ne!(models[0], models[1], "the two samplers must differ");
 }
@@ -667,7 +785,10 @@ fn every_updater_spelling_is_honoured_or_rejected_by_name() {
     let implemented = |u: TreeUpdaterName| {
         CPU_UPDATERS.contains(&u)
             || (cfg!(feature = "gpu")
-                && matches!(u, TreeUpdaterName::GrowGpuHist | TreeUpdaterName::GrowGpuApprox))
+                && matches!(
+                    u,
+                    TreeUpdaterName::GrowGpuHist | TreeUpdaterName::GrowGpuApprox
+                ))
     };
     let d = universal_data(100);
     for &updater in TreeUpdaterName::ALL {
@@ -686,7 +807,11 @@ fn every_updater_spelling_is_honoured_or_rejected_by_name() {
         };
         let mut p = training(
             LearningTaskParameters::default(),
-            TreeBoosterParameters { updater: Some(sequence), max_depth: 4, ..Default::default() },
+            TreeBoosterParameters {
+                updater: Some(sequence),
+                max_depth: 4,
+                ..Default::default()
+            },
         );
         p.booster.general.device = device;
         match api::train(&p, &d, &[]) {
@@ -787,8 +912,11 @@ fn gamma_reaches_the_pruner_under_the_exact_tree_method() {
         let (booster, _) = api::train(&p, &d, &[]).unwrap();
         let model: serde_json::Value = serde_json::from_str(&booster.save_model()).unwrap();
         let tree = &model["learner"]["gradient_booster"]["model"]["trees"][0];
-        let deleted: u64 =
-            tree["tree_param"]["num_deleted"].as_str().unwrap().parse().unwrap();
+        let deleted: u64 = tree["tree_param"]["num_deleted"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
         sizes.push(deleted);
     }
     assert_eq!(sizes[0], 0, "no pruning without gamma");
@@ -804,7 +932,10 @@ fn gamma_reaches_the_pruner_under_the_exact_tree_method() {
 fn every_process_type_spelling_is_honoured_or_rejected_by_name() {
     let d = rich_data(600, 4);
     let base = api::train(
-        &training(LearningTaskParameters::default(), TreeBoosterParameters::default()),
+        &training(
+            LearningTaskParameters::default(),
+            TreeBoosterParameters::default(),
+        ),
         &d,
         &[],
     )
@@ -828,16 +959,26 @@ fn every_process_type_spelling_is_honoured_or_rejected_by_name() {
 
     // With one, the round rewrites rather than grows.
     let (updated, _) = api::train_from(&update_params, &d, &[], Some(&base)).unwrap();
-    assert_eq!(updated.num_trees(), base.num_trees(), "`update` adds no trees");
+    assert_eq!(
+        updated.num_trees(),
+        base.num_trees(),
+        "`update` adds no trees"
+    );
 
     let (grown, _) = api::train_from(
-        &training(LearningTaskParameters::default(), TreeBoosterParameters::default()),
+        &training(
+            LearningTaskParameters::default(),
+            TreeBoosterParameters::default(),
+        ),
         &d,
         &[],
         Some(&base),
     )
     .unwrap();
-    assert!(grown.num_trees() > base.num_trees(), "`default` grows new trees");
+    assert!(
+        grown.num_trees() > base.num_trees(),
+        "`default` grows new trees"
+    );
 }
 
 /// `refresh_leaf` decides whether the `refresh` updater rewrites leaf values
@@ -846,7 +987,10 @@ fn every_process_type_spelling_is_honoured_or_rejected_by_name() {
 fn refresh_leaf_decides_whether_refresh_moves_the_predictions() {
     let d = rich_data(600, 4);
     let base = api::train(
-        &training(LearningTaskParameters::default(), TreeBoosterParameters::default()),
+        &training(
+            LearningTaskParameters::default(),
+            TreeBoosterParameters::default(),
+        ),
         &d,
         &[],
     )
@@ -867,11 +1011,18 @@ fn refresh_leaf_decides_whether_refresh_moves_the_predictions() {
                 ..Default::default()
             },
         );
-        api::train_from(&p, &other, &[], Some(&base)).unwrap().0.predict(&d)
+        api::train_from(&p, &other, &[], Some(&base))
+            .unwrap()
+            .0
+            .predict(&d)
     };
     let kept = refreshed(false);
     let moved = refreshed(true);
-    assert_eq!(kept, base.predict(&d), "refresh_leaf = false must not move a prediction");
+    assert_eq!(
+        kept,
+        base.predict(&d),
+        "refresh_leaf = false must not move a prediction"
+    );
     assert_ne!(kept, moved, "refresh_leaf = true must re-fit the leaves");
 }
 
@@ -881,7 +1032,9 @@ fn refresh_leaf_decides_whether_refresh_moves_the_predictions() {
 fn every_multi_strategy_spelling_reaches_the_fit() {
     // Two targets, so the strategies have something to disagree about.
     let rows = 200usize;
-    let x: Vec<f32> = (0..rows * 3).map(|i| ((i * 37) % 101) as f32 / 101.0).collect();
+    let x: Vec<f32> = (0..rows * 3)
+        .map(|i| ((i * 37) % 101) as f32 / 101.0)
+        .collect();
     let y: Vec<f32> = (0..rows * 2)
         .map(|i| {
             let (r, t) = (i / 2, i % 2);
@@ -895,7 +1048,10 @@ fn every_multi_strategy_spelling_reaches_the_fit() {
     for &strategy in MultiStrategy::ALL {
         let p = training(
             LearningTaskParameters::default(),
-            TreeBoosterParameters { multi_strategy: strategy, ..Default::default() },
+            TreeBoosterParameters {
+                multi_strategy: strategy,
+                ..Default::default()
+            },
         );
         let booster = api::train(&p, &d, &[])
             .unwrap_or_else(|e| panic!("`{strategy}` failed to train: {e}"))
@@ -910,10 +1066,23 @@ fn every_multi_strategy_spelling_reaches_the_fit() {
     }
 
     // One output per tree grows two trees a round; one output *tree* grows one.
-    let per_tree = trees.iter().find(|(s, ..)| *s == MultiStrategy::OneOutputPerTree).unwrap();
-    let vector = trees.iter().find(|(s, ..)| *s == MultiStrategy::MultiOutputTree).unwrap();
-    assert_eq!(per_tree.1, vector.1 * 2, "a vector leaf halves the ensemble: {trees:?}");
-    assert_ne!(per_tree.2, vector.2, "the two strategies must not fit the same model");
+    let per_tree = trees
+        .iter()
+        .find(|(s, ..)| *s == MultiStrategy::OneOutputPerTree)
+        .unwrap();
+    let vector = trees
+        .iter()
+        .find(|(s, ..)| *s == MultiStrategy::MultiOutputTree)
+        .unwrap();
+    assert_eq!(
+        per_tree.1,
+        vector.1 * 2,
+        "a vector leaf halves the ensemble: {trees:?}"
+    );
+    assert_ne!(
+        per_tree.2, vector.2,
+        "the two strategies must not fit the same model"
+    );
 }
 
 /// `default_direction` steers the `exact` updater's missing-value handling, so
@@ -928,19 +1097,31 @@ fn every_default_direction_spelling_steers_the_exact_updater() {
     let mut exact_models = Vec::new();
     let mut hist_models = Vec::new();
     for &direction in DefaultDirection::ALL {
-        let params =
-            TreeBoosterParameters { default_direction: direction, ..Default::default() };
-        assert_eq!(params.to_config_map()["default_direction"], direction.as_str());
+        let params = TreeBoosterParameters {
+            default_direction: direction,
+            ..Default::default()
+        };
+        assert_eq!(
+            params.to_config_map()["default_direction"],
+            direction.as_str()
+        );
 
         let hist = training(LearningTaskParameters::default(), params.clone());
         hist_models.push(api::train(&hist, &d, &[]).unwrap().0.save_model());
 
         let exact = training(
             LearningTaskParameters::default(),
-            TreeBoosterParameters { tree_method: TreeMethod::Exact, max_depth: 4, ..params },
+            TreeBoosterParameters {
+                tree_method: TreeMethod::Exact,
+                max_depth: 4,
+                ..params
+            },
         );
-        exact_models
-            .push(api::train(&exact, &d, &[]).unwrap_or_else(|e| panic!("{direction}: {e}")).0);
+        exact_models.push(
+            api::train(&exact, &d, &[])
+                .unwrap_or_else(|e| panic!("{direction}: {e}"))
+                .0,
+        );
     }
     assert!(
         hist_models.windows(2).all(|w| w[0] == w[1]),
@@ -949,7 +1130,7 @@ fn every_default_direction_spelling_steers_the_exact_updater() {
 
     // `left` sends every missing value left, `right` sends it right, and
     // `learn` picks per split — so no two agree.
-    let flags = |b: &xgboost_rs::Booster| -> Vec<u64> {
+    let flags = |b: &xgboost_cubecl::Booster| -> Vec<u64> {
         let m: serde_json::Value = serde_json::from_str(&b.save_model()).unwrap();
         m["learner"]["gradient_booster"]["model"]["trees"][0]["default_left"]
             .as_array()
@@ -960,8 +1141,11 @@ fn every_default_direction_spelling_steers_the_exact_updater() {
     };
     let left = flags(&exact_models[1]);
     let right = flags(&exact_models[2]);
-    assert!(left.iter().any(|v| *v == 1), "`left` must route missing values left");
-    assert!(right.iter().all(|v| *v == 0), "`right` must route every missing value right");
+    assert!(left.contains(&1), "`left` must route missing values left");
+    assert!(
+        right.iter().all(|v| *v == 0),
+        "`right` must route every missing value right"
+    );
     assert_ne!(left, right);
 }
 
@@ -972,7 +1156,10 @@ fn every_monotone_constraint_spelling_reaches_the_fit() {
     // A single rising feature, so each direction has a visible effect.
     let rows = 300;
     let x: Vec<f32> = (0..rows).map(|i| i as f32 / rows as f32).collect();
-    let y: Vec<f32> = x.iter().map(|v| if (0.4..0.6).contains(v) { v - 0.5 } else { *v }).collect();
+    let y: Vec<f32> = x
+        .iter()
+        .map(|v| if (0.4..0.6).contains(v) { v - 0.5 } else { *v })
+        .collect();
     let mut d = DMatrix::from_dense(&x, rows, 1, f32::NAN).unwrap();
     d.set_labels(&y).unwrap();
 
@@ -993,13 +1180,22 @@ fn every_monotone_constraint_spelling_reaches_the_fit() {
         let preds = api::train(&p, &d, &[]).unwrap().0.predict(&d);
         match constraint {
             MonotoneConstraint::Increasing => {
-                assert!(preds.windows(2).all(|w| w[1] >= w[0]), "`1` did not force a rise");
+                assert!(
+                    preds.windows(2).all(|w| w[1] >= w[0]),
+                    "`1` did not force a rise"
+                );
             }
             MonotoneConstraint::Decreasing => {
-                assert!(preds.windows(2).all(|w| w[1] <= w[0]), "`-1` did not force a fall");
+                assert!(
+                    preds.windows(2).all(|w| w[1] <= w[0]),
+                    "`-1` did not force a fall"
+                );
             }
             MonotoneConstraint::Unconstrained => {
-                assert!(preds.windows(2).any(|w| w[1] < w[0]), "`0` should not constrain");
+                assert!(
+                    preds.windows(2).any(|w| w[1] < w[0]),
+                    "`0` should not constrain"
+                );
             }
         }
     }
@@ -1023,17 +1219,26 @@ fn the_interaction_constraint_string_is_json_and_reaches_the_fit() {
         .interaction_constraints(vec![vec![0, 1], vec![2, 3, 4, 5]])
         .build()
         .unwrap();
-    assert_eq!(params.to_config_map()["interaction_constraints"], "[[0,1],[2,3,4,5]]");
+    assert_eq!(
+        params.to_config_map()["interaction_constraints"],
+        "[[0,1],[2,3,4,5]]"
+    );
 
     let d = rich_data(2000, 6);
     let mut p = training(LearningTaskParameters::default(), params);
     p.num_boost_round = 5;
     let constrained = api::train(&p, &d, &[]).unwrap().0.save_model();
 
-    let plain = training(LearningTaskParameters::default(), TreeBoosterParameters::default());
+    let plain = training(
+        LearningTaskParameters::default(),
+        TreeBoosterParameters::default(),
+    );
     let mut plain = plain;
     plain.num_boost_round = 5;
-    assert_ne!(constrained, api::train(&plain, &d, &[]).unwrap().0.save_model());
+    assert_ne!(
+        constrained,
+        api::train(&plain, &d, &[]).unwrap().0.save_model()
+    );
 }
 
 /// The `updater` sequence is emitted as a comma-separated list in order.
@@ -1073,8 +1278,10 @@ fn every_dart_spelling_reaches_the_fit() {
             assert_eq!(config["sample_type"], sample_type.as_str());
             assert_eq!(config["normalize_type"], normalize_type.as_str());
 
-            let mut p =
-                training(LearningTaskParameters::default(), TreeBoosterParameters::default());
+            let mut p = training(
+                LearningTaskParameters::default(),
+                TreeBoosterParameters::default(),
+            );
             p.booster.booster = BoosterType::Dart(dart);
             p.num_boost_round = 8;
             models.push(
@@ -1088,7 +1295,10 @@ fn every_dart_spelling_reaches_the_fit() {
     // The four combinations are four different fits.
     for i in 0..models.len() {
         for j in i + 1..models.len() {
-            assert_ne!(models[i], models[j], "DART combinations {i} and {j} coincide");
+            assert_ne!(
+                models[i], models[j],
+                "DART combinations {i} and {j} coincide"
+            );
         }
     }
 }
@@ -1103,8 +1313,10 @@ fn every_linear_spelling_that_the_surface_accepts_also_trains() {
     for &updater in LinearUpdater::ALL {
         for &selector in FeatureSelector::ALL {
             // `shotgun` cannot run the selectors that need a full pass.
-            let built =
-                LinearBoosterParameters::builder().updater(updater).feature_selector(selector).build();
+            let built = LinearBoosterParameters::builder()
+                .updater(updater)
+                .feature_selector(selector)
+                .build();
             match built {
                 Ok(linear) => {
                     let config = linear.to_config_map();
@@ -1138,9 +1350,15 @@ fn every_linear_spelling_that_the_surface_accepts_also_trains() {
 fn every_verbosity_spelling_reaches_the_fit() {
     let d = universal_data(50);
     for &verbosity in Verbosity::ALL {
-        let mut p = training(LearningTaskParameters::default(), TreeBoosterParameters::default());
+        let mut p = training(
+            LearningTaskParameters::default(),
+            TreeBoosterParameters::default(),
+        );
         p.booster.general.verbosity = verbosity;
-        assert_eq!(p.booster.general.to_config_map()["verbosity"], verbosity.as_str());
+        assert_eq!(
+            p.booster.general.to_config_map()["verbosity"],
+            verbosity.as_str()
+        );
         // Verbosity only changes what is printed, so the model must not move.
         api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{verbosity}: {e}"));
     }
@@ -1157,18 +1375,32 @@ fn every_aft_distribution_spelling_reaches_the_fit() {
             aft_loss_distribution: dist,
             aft_loss_distribution_scale: 1.0,
         };
-        assert_eq!(objective.to_config_map()["aft_loss_distribution"], dist.as_str());
+        assert_eq!(
+            objective.to_config_map()["aft_loss_distribution"],
+            dist.as_str()
+        );
 
         let mut p = training(
-            LearningTaskParameters { objective, ..Default::default() },
+            LearningTaskParameters {
+                objective,
+                ..Default::default()
+            },
             TreeBoosterParameters::default(),
         );
         p.num_boost_round = 6;
-        models.push(api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{dist}: {e}")).0.predict(&d));
+        models.push(
+            api::train(&p, &d, &[])
+                .unwrap_or_else(|e| panic!("{dist}: {e}"))
+                .0
+                .predict(&d),
+        );
     }
     for i in 0..models.len() {
         for j in i + 1..models.len() {
-            assert_ne!(models[i], models[j], "AFT distributions {i} and {j} coincide");
+            assert_ne!(
+                models[i], models[j],
+                "AFT distributions {i} and {j} coincide"
+            );
         }
     }
 }
@@ -1179,17 +1411,30 @@ fn every_lambdarank_pair_method_spelling_reaches_the_fit() {
     let d = universal_data(400);
     let mut models = Vec::new();
     for &pair_method in LambdaRankPairMethod::ALL {
-        let param = LambdaRankParameters { pair_method, ..LambdaRankParameters::default() };
+        let param = LambdaRankParameters {
+            pair_method,
+            ..LambdaRankParameters::default()
+        };
         let objective = Objective::RankNdcg(param);
-        assert_eq!(objective.to_config_map()["lambdarank_pair_method"], pair_method.as_str());
+        assert_eq!(
+            objective.to_config_map()["lambdarank_pair_method"],
+            pair_method.as_str()
+        );
 
         let mut p = training(
-            LearningTaskParameters { objective, ..Default::default() },
+            LearningTaskParameters {
+                objective,
+                ..Default::default()
+            },
             TreeBoosterParameters::default(),
         );
         p.num_boost_round = 6;
-        models
-            .push(api::train(&p, &d, &[]).unwrap_or_else(|e| panic!("{pair_method}: {e}")).0.predict(&d));
+        models.push(
+            api::train(&p, &d, &[])
+                .unwrap_or_else(|e| panic!("{pair_method}: {e}"))
+                .0
+                .predict(&d),
+        );
     }
     assert_ne!(models[0], models[1], "the two pair methods must differ");
 }
@@ -1199,12 +1444,16 @@ fn every_lambdarank_pair_method_spelling_reaches_the_fit() {
 fn the_alpha_lists_are_emitted_in_the_upstream_form() {
     for (objective, key, expected) in [
         (
-            Objective::RegQuantileError { quantile_alpha: vec![0.1, 0.5, 0.9] },
+            Objective::RegQuantileError {
+                quantile_alpha: vec![0.1, 0.5, 0.9],
+            },
             "quantile_alpha",
             "(0.1,0.5,0.9)",
         ),
         (
-            Objective::RegExpectileError { expectile_alpha: vec![0.25, 0.75] },
+            Objective::RegExpectileError {
+                expectile_alpha: vec![0.25, 0.75],
+            },
             "expectile_alpha",
             "(0.25,0.75)",
         ),
@@ -1213,7 +1462,9 @@ fn the_alpha_lists_are_emitted_in_the_upstream_form() {
     }
 
     // A single alpha still uses the list form, so a parser never has to guess.
-    let one = Objective::RegQuantileError { quantile_alpha: vec![0.5] };
+    let one = Objective::RegQuantileError {
+        quantile_alpha: vec![0.5],
+    };
     assert_eq!(one.to_config_map()["quantile_alpha"], "(0.5)");
 }
 
@@ -1223,29 +1474,47 @@ fn the_alpha_lists_are_emitted_in_the_upstream_form() {
 fn no_emitted_string_contains_whitespace() {
     let rank = LambdaRankParameters::default();
     let objectives = [
-        Objective::RegQuantileError { quantile_alpha: vec![0.1, 0.9] },
-        Objective::RegExpectileError { expectile_alpha: vec![0.1, 0.9] },
+        Objective::RegQuantileError {
+            quantile_alpha: vec![0.1, 0.9],
+        },
+        Objective::RegExpectileError {
+            expectile_alpha: vec![0.1, 0.9],
+        },
         Objective::SurvivalAft {
             aft_loss_distribution: AftDistribution::Extreme,
             aft_loss_distribution_scale: 2.5,
         },
         Objective::MultiSoftprob { num_class: 7 },
         Objective::RankNdcg(rank),
-        Objective::RegTweedie { tweedie_variance_power: 1.25 },
+        Objective::RegTweedie {
+            tweedie_variance_power: 1.25,
+        },
     ];
     for objective in objectives {
         for (key, value) in objective.to_config() {
-            assert!(!value.chars().any(char::is_whitespace), "`{key}` = `{value}` has whitespace");
+            assert!(
+                !value.chars().any(char::is_whitespace),
+                "`{key}` = `{value}` has whitespace"
+            );
         }
     }
 
     let tree = TreeBoosterParameters::builder()
-        .monotone_constraints(vec![MonotoneConstraint::Increasing, MonotoneConstraint::Decreasing])
+        .monotone_constraints(vec![
+            MonotoneConstraint::Increasing,
+            MonotoneConstraint::Decreasing,
+        ])
         .interaction_constraints(vec![vec![0, 1], vec![2, 3]])
-        .updater([TreeUpdaterName::GrowQuantileHistMaker, TreeUpdaterName::Prune])
+        .updater([
+            TreeUpdaterName::GrowQuantileHistMaker,
+            TreeUpdaterName::Prune,
+        ])
         .build()
         .unwrap();
     for (key, value) in tree.to_config() {
-        assert!(!value.chars().any(char::is_whitespace), "`{key}` = `{value}` has whitespace");
+        assert!(
+            !value.chars().any(char::is_whitespace),
+            "`{key}` = `{value}` has whitespace"
+        );
     }
 }

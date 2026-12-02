@@ -130,7 +130,12 @@ fn make_summary(queue: &mut [QEntry], scratch: &mut Vec<QEntry>, out: &mut Vec<E
             w += queue[j].weight;
             j += 1;
         }
-        out.push(Entry { rmin: wsum, rmax: wsum + w, wmin: w, value: queue[i].value });
+        out.push(Entry {
+            rmin: wsum,
+            rmax: wsum + w,
+            wmin: w,
+            value: queue[i].value,
+        });
         wsum += w;
         i = j;
     }
@@ -225,7 +230,11 @@ fn set_combine(sa: &[Entry], sb: &[Entry], out: &mut Vec<Entry>) {
         let brmax = sb[sb.len() - 1].rmax;
         while ai < sa.len() {
             let a = sa[ai];
-            out.push(Entry { rmin: a.rmin + bprev_rmin, rmax: a.rmax + brmax, ..a });
+            out.push(Entry {
+                rmin: a.rmin + bprev_rmin,
+                rmax: a.rmax + brmax,
+                ..a
+            });
             ai += 1;
         }
     }
@@ -233,7 +242,11 @@ fn set_combine(sa: &[Entry], sb: &[Entry], out: &mut Vec<Entry>) {
         let armax = sa[sa.len() - 1].rmax;
         while bi < sb.len() {
             let b = sb[bi];
-            out.push(Entry { rmin: b.rmin + aprev_rmin, rmax: b.rmax + armax, ..b });
+            out.push(Entry {
+                rmin: b.rmin + aprev_rmin,
+                rmax: b.rmax + armax,
+                ..b
+            });
             bi += 1;
         }
     }
@@ -400,7 +413,12 @@ pub fn exact_cuts_from_sorted(sorted: &[f32], max_bin: usize) -> Vec<f32> {
         while j < sorted.len() && sorted[j] == v {
             j += 1;
         }
-        data.push(Entry { rmin: i as f32, rmax: j as f32, wmin: (j - i) as f32, value: v });
+        data.push(Entry {
+            rmin: i as f32,
+            rmax: j as f32,
+            wmin: (j - i) as f32,
+            value: v,
+        });
         i = j;
     }
     query_cut_values(&data, max_bin)
@@ -452,7 +470,10 @@ impl QuantileSketch {
             }
         }
         if self.qtail == 0 || self.queue[self.qtail - 1].value != x {
-            self.queue[self.qtail] = QEntry { value: x, weight: w };
+            self.queue[self.qtail] = QEntry {
+                value: x,
+                weight: w,
+            };
             self.qtail += 1;
         } else {
             self.queue[self.qtail - 1].weight += w;
@@ -604,7 +625,11 @@ impl HistogramCuts {
             let half = n / 2;
             // Conditional move, not a branch: pick the upper half when its
             // first element is still <= value.
-            base = if vals[base + half] <= value { base + half } else { base };
+            base = if vals[base + half] <= value {
+                base + half
+            } else {
+                base
+            };
             n -= half;
         }
         let lo = base + usize::from(vals[base] <= value);
@@ -685,7 +710,10 @@ pub fn build_cuts_weighted(
     if let Some(w) = row_weights
         && w.len() != dmat.num_row()
     {
-        return Err(crate::Error::DataShape { expected: dmat.num_row(), got: w.len() });
+        return Err(crate::Error::DataShape {
+            expected: dmat.num_row(),
+            got: w.len(),
+        });
     }
     build_cuts_impl(dmat, max_bin, row_weights)
 }
@@ -701,7 +729,10 @@ struct CatRange {
 
 impl Default for CatRange {
     fn default() -> Self {
-        Self { min: f32::INFINITY, max: f32::NEG_INFINITY }
+        Self {
+            min: f32::INFINITY,
+            max: f32::NEG_INFINITY,
+        }
     }
 }
 
@@ -734,7 +765,9 @@ fn build_cuts_impl(
     let column_sizes = dmat.column_sizes();
     let max_bins = max_bin as usize;
 
-    let is_cat: Vec<bool> = (0..n_features).map(|f| dmat.info.is_categorical(f)).collect();
+    let is_cat: Vec<bool> = (0..n_features)
+        .map(|f| dmat.info.is_categorical(f))
+        .collect();
     let any_cat = is_cat.iter().any(|c| *c);
 
     let mut sketches: Vec<QuantileSketch> = (0..n_features)
@@ -752,7 +785,9 @@ fn build_cuts_impl(
 
     // Group features so each task makes one pass over the rows; a task per
     // feature would re-read the whole matrix once per column.
-    let chunk = n_features.div_ceil(crate::threading::num_threads() * 2).max(1);
+    let chunk = n_features
+        .div_ceil(crate::threading::num_threads() * 2)
+        .max(1);
     crate::threading::install(|| {
         sketches
             .par_chunks_mut(chunk)
@@ -857,7 +892,8 @@ fn build_cuts_impl(
         // retained, and the values are read off it by rank.
         let a = &reduced[f];
         let max_num_bins = a.len().min(max_bins);
-        cuts.cut_values.extend_from_slice(&query_cut_values(a, max_num_bins));
+        cuts.cut_values
+            .extend_from_slice(&query_cut_values(a, max_num_bins));
         cuts.cut_ptrs.push(cuts.cut_values.len() as u32);
     }
 
@@ -883,8 +919,13 @@ mod tests {
                 }
             })
             .collect();
-        let mut a: Vec<QEntry> =
-            values.iter().map(|&v| QEntry { value: v, weight: 1.0 }).collect();
+        let mut a: Vec<QEntry> = values
+            .iter()
+            .map(|&v| QEntry {
+                value: v,
+                weight: 1.0,
+            })
+            .collect();
         let mut b = a.clone();
 
         sort_queue(&mut a, &mut Vec::new());

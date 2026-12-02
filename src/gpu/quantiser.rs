@@ -95,13 +95,18 @@ impl GradientQuantiser {
 
         // Keep 1 bit for the sign: scale the rounding factor down by 2^62.
         let divisor = (1i64 << 62) as f64;
-        let to_floating_point =
-            GradientPairPrecise { grad: rounding_grad / divisor, hess: rounding_hess / divisor };
+        let to_floating_point = GradientPairPrecise {
+            grad: rounding_grad / divisor,
+            hess: rounding_hess / divisor,
+        };
         let to_fixed_point = GradientPairPrecise {
             grad: 1.0 / to_floating_point.grad,
             hess: 1.0 / to_floating_point.hess,
         };
-        Self { to_fixed_point, to_floating_point }
+        Self {
+            to_fixed_point,
+            to_floating_point,
+        }
     }
 
     /// Port of `GradientQuantiser::ToFixedPoint` (host reference).
@@ -183,7 +188,10 @@ pub fn quantise_to_device<R: Runtime>(
         );
     }
 
-    super::DeviceGpairs { handle: out_handle, n }
+    super::DeviceGpairs {
+        handle: out_handle,
+        n,
+    }
 }
 
 /// Convenience wrapper around [`quantise_to_device`] that reads the result
@@ -371,7 +379,10 @@ impl DeviceGpairsF32 {
     /// Through the pinned pool (`tables::upload_vec`): 4 MB a round.
     fn upload_pairs<R: Runtime>(client: &ComputeClient<R>, pairs: Vec<[f32; 2]>) -> Self {
         let n = pairs.len();
-        Self { handle: super::tables::upload_vec(client, pairs), n }
+        Self {
+            handle: super::tables::upload_vec(client, pairs),
+            n,
+        }
     }
 }
 
@@ -441,7 +452,10 @@ pub fn quantise_device_column<R: Runtime>(
             n as u32,
         );
     }
-    super::DeviceGpairs { handle: out_handle, n }
+    super::DeviceGpairs {
+        handle: out_handle,
+        n,
+    }
 }
 
 /// The exact sum of a quantised column, reduced on the device.
@@ -466,7 +480,10 @@ pub fn sum_device_column<R: Runtime>(
     }
     let bytes = client.read_one_unchecked(partials);
     let words: &[i64] = bytemuck::cast_slice(&bytes);
-    words.chunks_exact(2).fold(GradientPairInt64::default(), |a, w| {
-        GradientPairInt64 { grad: a.grad + w[0], hess: a.hess + w[1] }
-    })
+    words
+        .chunks_exact(2)
+        .fold(GradientPairInt64::default(), |a, w| GradientPairInt64 {
+            grad: a.grad + w[0],
+            hess: a.hess + w[1],
+        })
 }
