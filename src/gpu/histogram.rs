@@ -25,7 +25,7 @@
 //! commutative, so the quantised sums are deterministic.
 
 use cubecl::features::AtomicUsage;
-use cubecl::ir::{StorageType, Type};
+use cubecl::ir::Type;
 use cubecl::bytes::Bytes;
 use cubecl::prelude::*;
 use cubecl::server::Handle;
@@ -106,7 +106,7 @@ const TOUCH_ROWS: u32 = 16;
 /// Port of `AtomicAdd64As32` (histogram.cuh): add a signed 64-bit value into
 /// two consecutive `u32` words `[lo, hi]` using 32-bit atomics with carry.
 #[cube]
-fn atomic_add_i64_as_u32_shared(dst: &SharedMemory<Atomic<u32>>, word: u32, val: i64) {
+fn atomic_add_i64_as_u32_shared(dst: &Shared<[Atomic<u32>]>, word: u32, val: i64) {
     let lo = u32::cast_from(val & 0xFFFF_FFFFi64);
     let hi = u32::cast_from((val >> 32) & 0xFFFF_FFFFi64);
     let old = dst[word as usize].fetch_add(lo);
@@ -117,7 +117,7 @@ fn atomic_add_i64_as_u32_shared(dst: &SharedMemory<Atomic<u32>>, word: u32, val:
 /// Same carry scheme against a global-memory histogram, used when the runtime
 /// has no native 64-bit atomics; yields bit-identical results.
 #[cube]
-fn atomic_add_i64_as_u32_global(dst: &Array<Atomic<u32>>, word: u32, val: i64) {
+fn atomic_add_i64_as_u32_global(dst: &[Atomic<u32>], word: u32, val: i64) {
     let lo = u32::cast_from(val & 0xFFFF_FFFFi64);
     let hi = u32::cast_from((val >> 32) & 0xFFFF_FFFFi64);
     let old = dst[word as usize].fetch_add(lo);
@@ -133,8 +133,8 @@ fn atomic_add_i64_as_u32_global(dst: &Array<Atomic<u32>>, word: u32, val: i64) {
 /// dummy, and the comptime branch removes every access to it.
 #[cube]
 fn add_gpair_global(
-    hist32: &Array<Atomic<u32>>,
-    hist64: &Array<Atomic<i64>>,
+    hist32: &[Atomic<u32>],
+    hist64: &[Atomic<i64>],
     bin: u32,
     grad: i64,
     hess: i64,
@@ -195,19 +195,19 @@ fn add_gpair_global(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn hist_kernel(
-    gidx: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    groups: &Array<u32>,
-    ridx: &Array<u32>,
-    gpair: &Array<i64>,
-    hist: &mut Array<Atomic<u32>>,
-    hist_i64: &mut Array<Atomic<i64>>,
-    node_n_ridx: &Array<u32>,
-    node_ridx_base: &Array<u32>,
-    node_hist_offset: &Array<u32>,
-    block_node: &Array<u32>,
-    block_rank: &Array<u32>,
-    node_n_blocks: &Array<u32>,
+    gidx: &[u32],
+    cut_ptrs: &[u32],
+    groups: &[u32],
+    ridx: &[u32],
+    gpair: &[i64],
+    hist: &[Atomic<u32>],
+    hist_i64: &[Atomic<i64>],
+    node_n_ridx: &[u32],
+    node_ridx_base: &[u32],
+    node_hist_offset: &[u32],
+    block_node: &[u32],
+    block_rank: &[u32],
+    node_n_blocks: &[u32],
     n_blocks: u32,
     row_stride: u32,
     base_rowid: u32,
@@ -262,19 +262,19 @@ pub fn hist_kernel(
 #[cube]
 #[allow(clippy::too_many_arguments)]
 fn hist_cube(
-    gidx: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    groups: &Array<u32>,
-    ridx: &Array<u32>,
-    gpair: &Array<i64>,
-    hist: &mut Array<Atomic<u32>>,
-    hist_i64: &mut Array<Atomic<i64>>,
-    node_n_ridx: &Array<u32>,
-    node_ridx_base: &Array<u32>,
-    node_hist_offset: &Array<u32>,
-    block_node: &Array<u32>,
-    block_rank: &Array<u32>,
-    node_n_blocks: &Array<u32>,
+    gidx: &[u32],
+    cut_ptrs: &[u32],
+    groups: &[u32],
+    ridx: &[u32],
+    gpair: &[i64],
+    hist: &[Atomic<u32>],
+    hist_i64: &[Atomic<i64>],
+    node_n_ridx: &[u32],
+    node_ridx_base: &[u32],
+    node_hist_offset: &[u32],
+    block_node: &[u32],
+    block_rank: &[u32],
+    node_n_blocks: &[u32],
     blk: u32,
     row_stride: u32,
     base_rowid: u32,
@@ -318,8 +318,8 @@ fn hist_cube(
     // is the same in either signedness, so the pair is cast on the way in
     // and out.
     let smem64 =
-        SharedMemory::<Atomic<u64>>::new(comptime![if shared_i64 { smem_words / 2 } else { 1 }]);
-    let smem = SharedMemory::<Atomic<u32>>::new(comptime![if shared_i64 { 1 } else { smem_words }]);
+        Shared::<[Atomic<u64>]>::new_slice(comptime![if shared_i64 { smem_words / 2 } else { 1 }]);
+    let smem = Shared::<[Atomic<u32>]>::new_slice(comptime![if shared_i64 { 1 } else { smem_words }]);
 
     if use_shared {
         // dh::BlockFill of the privatised histogram.
@@ -532,7 +532,7 @@ fn hist_cube(
 ///
 /// Every other dispatch in this module is a `#[comptime]` flag inside one
 /// kernel, with the unused buffer bound as a one-word dummy. That does not work
-/// here. `SharedMemory::<Atomic<u32>>::new(..)` and an `Array<Atomic<u32>>`
+/// here. `Shared::<[Atomic<u32>]>::new_slice(..)` and a `&[Atomic<u32>]`
 /// parameter are *type* instantiations, and a backend without atomics rejects
 /// them where they are written, not where they are used — the CubeCL CPU
 /// runtime answers `not yet implemented: atomic<u32>` at compile time even when
@@ -586,14 +586,14 @@ fn hist_cube(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn hist_atomic_free_kernel<N: Size>(
-    gidx: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    ridx: &Array<u32>,
-    gpair: &Array<Vector<i64, N>>,
-    dst: &mut Array<Vector<i64, N>>,
-    item_ridx_begin: &Array<u32>,
-    item_n_ridx: &Array<u32>,
-    item_dst_base: &Array<u32>,
+    gidx: &[u32],
+    cut_ptrs: &[u32],
+    ridx: &[u32],
+    gpair: &[Vector<i64, N>],
+    dst: &mut [Vector<i64, N>],
+    item_ridx_begin: &[u32],
+    item_n_ridx: &[u32],
+    item_dst_base: &[u32],
     row_stride: u32,
     base_rowid: u32,
     null_value: u32,
@@ -708,9 +708,9 @@ const LINE_BINS: u32 = 16;
 #[cube]
 #[allow(clippy::too_many_arguments)]
 fn hist_add<N: Size>(
-    gidx: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    dst: &mut Array<Vector<i64, N>>,
+    gidx: &[u32],
+    cut_ptrs: &[u32],
+    dst: &mut [Vector<i64, N>],
     pbase: u32,
     row_begin: u32,
     fidx: u32,
@@ -748,11 +748,11 @@ fn hist_add<N: Size>(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn merge_partials_kernel(
-    partials: &Array<i64>,
-    hist: &mut Array<i64>,
-    node_item_begin: &Array<u32>,
-    node_item_end: &Array<u32>,
-    node_hist_offset: &Array<u32>,
+    partials: &[i64],
+    hist: &mut [i64],
+    node_item_begin: &[u32],
+    node_item_end: &[u32],
+    node_hist_offset: &[u32],
     n_bins: u32,
     n_lanes: u32,
     run: u32,
@@ -798,7 +798,7 @@ pub fn merge_partials_kernel(
 /// `n_lines` counts vectors, not words; the caller picks a width that divides
 /// the buffer exactly, falling back to 1 when it does not.
 #[cube(launch_unchecked)]
-pub fn zero_u32_kernel<N: Size>(buf: &mut Array<Vector<u32, N>>, n_lines: u32) {
+pub fn zero_u32_kernel<N: Size>(buf: &mut [Vector<u32, N>], n_lines: u32) {
     let i = ABSOLUTE_POS as u32;
     if i < n_lines {
         buf[i as usize] = Vector::<u32, N>::new(0u32);
@@ -835,14 +835,14 @@ pub fn zero_u32_kernel<N: Size>(buf: &mut Array<Vector<u32, N>>, n_lines: u32) {
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn subtract_batch_kernel<N: Size>(
-    parent: &Array<Vector<i64, N>>,
-    frontier: &mut Array<Vector<i64, N>>,
-    partials: &Array<Vector<i64, N>>,
-    parent_off: &Array<u32>,
-    built_off: &Array<u32>,
-    out_off: &Array<u32>,
-    item_begin: &Array<u32>,
-    item_end: &Array<u32>,
+    parent: &[Vector<i64, N>],
+    frontier: &mut [Vector<i64, N>],
+    partials: &[Vector<i64, N>],
+    parent_off: &[u32],
+    built_off: &[u32],
+    out_off: &[u32],
+    item_begin: &[u32],
+    item_end: &[u32],
     n_lines: u32,
     item_lines: u32,
     run: u32,
@@ -900,8 +900,8 @@ pub fn subtract_batch_kernel<N: Size>(
 /// written at `out_off`.
 #[cube(launch_unchecked)]
 pub fn subtract_within_kernel(
-    parent: &Array<i64>,
-    frontier: &mut Array<i64>,
+    parent: &[i64],
+    frontier: &mut [i64],
     parent_off: u32,
     built_off: u32,
     out_off: u32,
@@ -922,9 +922,9 @@ pub fn subtract_within_kernel(
 /// level's histograms are allocated together.
 #[cube(launch_unchecked)]
 pub fn subtract_hist_kernel(
-    parent: &Array<i64>,
-    built: &Array<i64>,
-    out: &mut Array<i64>,
+    parent: &[i64],
+    built: &[i64],
+    out: &mut [i64],
     parent_off: u32,
     built_off: u32,
     out_off: u32,
@@ -1042,9 +1042,9 @@ const SMEM_MIN_WORDS: usize = 4;
 
 /// Whether the runtime supports native `i64` atomic adds (e.g. CUDA, or
 /// Vulkan devices with `VK_KHR_shader_atomic_int64`).
-pub fn supports_native_i64_atomics<R: Runtime>(client: &ComputeClient<R>) -> bool {
-    let ty = StorageType::Atomic(i64::as_type_native_unchecked().elem_type());
-    client.properties().atomic_type_usage(Type::new(ty)).contains(AtomicUsage::Add)
+pub fn supports_native_i64_atomics(client: &Client) -> bool {
+    let ty = Type::atomic(i64::elem_type_native());
+    client.properties().atomic_type_usage(ty).contains(AtomicUsage::Add)
 }
 
 /// Whether the runtime supports `u32` atomic adds — the narrower of the two
@@ -1055,9 +1055,9 @@ pub fn supports_native_i64_atomics<R: Runtime>(client: &ComputeClient<R>) -> boo
 /// [`hist_atomic_free_kernel`](fn@hist_atomic_free_kernel) exists for: a
 /// runtime answering `false` here gets that kernel instead, and gets
 /// bit-identical histograms from it.
-pub fn supports_atomic_add_u32<R: Runtime>(client: &ComputeClient<R>) -> bool {
-    let ty = StorageType::Atomic(u32::as_type_native_unchecked().elem_type());
-    client.properties().atomic_type_usage(Type::new(ty)).contains(AtomicUsage::Add)
+pub fn supports_atomic_add_u32(client: &Client) -> bool {
+    let ty = Type::atomic(u32::elem_type_native());
+    client.properties().atomic_type_usage(ty).contains(AtomicUsage::Add)
 }
 
 /// Where [`HistogramBuilder::build_impl`] finds the bin matrix.
@@ -1082,8 +1082,8 @@ enum Source<'a> {
 ///     .build(&matrix)?;
 /// # Ok::<(), xgboost_rs::Error>(())
 /// ```
-pub struct HistogramBuilder<'a, R: Runtime> {
-    client: &'a ComputeClient<R>,
+pub struct HistogramBuilder<'a> {
+    client: &'a Client,
     /// `None` until the caller names one, so a runtime with no global-memory
     /// fallback can pick its own budget without overriding an explicit ask.
     shmem_bytes: Option<usize>,
@@ -1094,8 +1094,8 @@ pub struct HistogramBuilder<'a, R: Runtime> {
     native_i64_atomics: Option<bool>,
 }
 
-impl<'a, R: Runtime> HistogramBuilder<'a, R> {
-    pub fn new(client: &'a ComputeClient<R>) -> Self {
+impl<'a> HistogramBuilder<'a> {
+    pub fn new(client: &'a Client) -> Self {
         Self {
             client,
             shmem_bytes: None,
@@ -1153,7 +1153,7 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
 
     /// Validate the matrix, decide the shared/global dispatch, and upload the
     /// matrix to the device.
-    pub fn build(self, matrix: &EllpackMatrix) -> Result<HistogramEngine<R>> {
+    pub fn build(self, matrix: &EllpackMatrix) -> Result<HistogramEngine> {
         let expected = matrix.n_rows * matrix.row_stride;
         if matrix.gidx.len() != expected {
             return Err(Error::MatrixShape { expected, got: matrix.gidx.len() });
@@ -1169,7 +1169,7 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
         self,
         matrix: &EllpackMatrix,
         shared: &super::ellpack::DeviceEllpack,
-    ) -> Result<HistogramEngine<R>> {
+    ) -> Result<HistogramEngine> {
         self.build_impl(&EllpackShape::of(matrix), Source::Device(shared))
     }
 
@@ -1180,11 +1180,11 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
         self,
         ell: &super::ellpack::DeviceEllpack,
         shape: &EllpackShape,
-    ) -> Result<HistogramEngine<R>> {
+    ) -> Result<HistogramEngine> {
         self.build_impl(shape, Source::Device(ell))
     }
 
-    fn build_impl(self, matrix: &EllpackShape, source: Source<'_>) -> Result<HistogramEngine<R>> {
+    fn build_impl(self, matrix: &EllpackShape, source: Source<'_>) -> Result<HistogramEngine> {
         if matrix.cut_ptrs.len() < 2 {
             return Err(Error::InvalidCuts { got: matrix.cut_ptrs.len() });
         }
@@ -1342,8 +1342,8 @@ impl<'a, R: Runtime> HistogramBuilder<'a, R> {
 /// analogue of `DeviceHistogramBuilder` + `HistKernel::Dispatch`.
 ///
 /// Created by [`HistogramBuilder::build`].
-pub struct HistogramEngine<R: Runtime> {
-    client: ComputeClient<R>,
+pub struct HistogramEngine {
+    client: Client,
     gidx: Handle,
     cut_ptrs: Handle,
     groups_dev: Handle,
@@ -1381,8 +1381,8 @@ pub struct HistogramEngine<R: Runtime> {
     probe: u32,
 }
 
-impl<R: Runtime> HistogramEngine<R> {
-    pub fn client(&self) -> &ComputeClient<R> {
+impl HistogramEngine {
+    pub fn client(&self) -> &Client {
         &self.client
     }
 
@@ -1558,19 +1558,19 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            hist_kernel::launch_unchecked::<R>(
+            hist_kernel::launch_unchecked(
                 &self.client,
                 cube_count,
                 cube_dim,
-                ArrayArg::from_raw_parts(self.gidx.clone(), self.gidx_len),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_cuts),
-                ArrayArg::from_raw_parts(self.groups_dev.clone(), self.n_groups as usize * 4),
+                BufferArg::from_raw_parts(self.gidx.clone(), self.gidx_len),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_cuts),
+                BufferArg::from_raw_parts(self.groups_dev.clone(), self.n_groups as usize * 4),
                 // The kernel indexes `ridx` from each node's base, so the binding
                 // spans the whole row index rather than one node's slice.
-                ArrayArg::from_raw_parts(ridx.clone(), ridx_len),
-                ArrayArg::from_raw_parts(gpairs.handle.clone(), gpairs.n * 2),
-                ArrayArg::from_raw_parts(hist32, hist32_len),
-                ArrayArg::from_raw_parts(hist64, hist64_len),
+                BufferArg::from_raw_parts(ridx.clone(), ridx_len),
+                BufferArg::from_raw_parts(gpairs.handle.clone(), gpairs.n * 2),
+                BufferArg::from_raw_parts(hist32, hist32_len),
+                BufferArg::from_raw_parts(hist64, hist64_len),
                 tables.arg(t_n, jobs.len()),
                 tables.arg(t_base, jobs.len()),
                 tables.arg(t_off, jobs.len()),
@@ -1718,15 +1718,15 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            merge_partials_kernel::launch_unchecked::<R>(
+            merge_partials_kernel::launch_unchecked(
                 c,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(pending.partials.clone(), pending.partial_words),
-                ArrayArg::from_raw_parts(dst.clone(), dst_bins * 2),
-                ArrayArg::from_raw_parts(d_node_begin, n_nodes),
-                ArrayArg::from_raw_parts(d_node_end, n_nodes),
-                ArrayArg::from_raw_parts(d_node_offset, n_nodes),
+                BufferArg::from_raw_parts(pending.partials.clone(), pending.partial_words),
+                BufferArg::from_raw_parts(dst.clone(), dst_bins * 2),
+                BufferArg::from_raw_parts(d_node_begin, n_nodes),
+                BufferArg::from_raw_parts(d_node_end, n_nodes),
+                BufferArg::from_raw_parts(d_node_offset, n_nodes),
                 self.n_bins as u32,
                 lanes as u32,
                 run,
@@ -1762,20 +1762,20 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            hist_atomic_free_kernel::launch_unchecked::<R>(
+            hist_atomic_free_kernel::launch_unchecked(
                 c,
                 count,
                 dim,
                 // A bin is one `[grad, hess]` vector; counts stay in scalars.
                 2,
-                ArrayArg::from_raw_parts(self.gidx.clone(), self.gidx_len),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_cuts),
-                ArrayArg::from_raw_parts(ridx.clone(), ridx_len),
-                ArrayArg::from_raw_parts(gpairs.handle.clone(), gpairs.n * 2),
-                ArrayArg::from_raw_parts(dst.clone(), dst_words),
-                ArrayArg::from_raw_parts(d_begin, n_items),
-                ArrayArg::from_raw_parts(d_n, n_items),
-                ArrayArg::from_raw_parts(d_base, n_items),
+                BufferArg::from_raw_parts(self.gidx.clone(), self.gidx_len),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_cuts),
+                BufferArg::from_raw_parts(ridx.clone(), ridx_len),
+                BufferArg::from_raw_parts(gpairs.handle.clone(), gpairs.n * 2),
+                BufferArg::from_raw_parts(dst.clone(), dst_words),
+                BufferArg::from_raw_parts(d_begin, n_items),
+                BufferArg::from_raw_parts(d_n, n_items),
+                BufferArg::from_raw_parts(d_base, n_items),
                 self.row_stride,
                 self.base_rowid,
                 self.null_value,
@@ -1820,13 +1820,13 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            subtract_hist_kernel::launch_unchecked::<R>(
+            subtract_hist_kernel::launch_unchecked(
                 &self.client,
                 cube_count,
                 cube_dim,
-                ArrayArg::from_raw_parts(parent.handle.clone(), n_words),
-                ArrayArg::from_raw_parts(built.handle.clone(), n_words),
-                ArrayArg::from_raw_parts(out.clone(), n_words),
+                BufferArg::from_raw_parts(parent.handle.clone(), n_words),
+                BufferArg::from_raw_parts(built.handle.clone(), n_words),
+                BufferArg::from_raw_parts(out.clone(), n_words),
                 0,
                 0,
                 0,
@@ -1860,12 +1860,12 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            subtract_within_kernel::launch_unchecked::<R>(
+            subtract_within_kernel::launch_unchecked(
                 &self.client,
                 cube_count,
                 cube_dim,
-                ArrayArg::from_raw_parts(parent.clone(), parent_bins * 2),
-                ArrayArg::from_raw_parts(frontier.clone(), frontier_bins * 2),
+                BufferArg::from_raw_parts(parent.clone(), parent_bins * 2),
+                BufferArg::from_raw_parts(frontier.clone(), frontier_bins * 2),
                 parent_slot * 2,
                 built_slot * 2,
                 out_slot * 2,
@@ -1888,19 +1888,19 @@ impl<R: Runtime> HistogramEngine<R> {
 
     /// Zero the first `words` `u32` of `h` on device.
     pub fn zero_into(&self, h: &Handle, words: usize) {
-        let line = launch::line_size_for::<R, u32>(&self.client, &[words]);
+        let line = launch::line_size_for::<u32>(&self.client, &[words]);
         let n_lines = words / line;
         let (cube_count, cube_dim) = launch::elementwise(&self.client, n_lines);
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            zero_u32_kernel::launch_unchecked::<R>(
+            zero_u32_kernel::launch_unchecked(
                 &self.client,
                 cube_count,
                 cube_dim,
                 line,
                 // Scalar count, not line count: the JIT divides by the width.
-                ArrayArg::from_raw_parts(h.clone(), words),
+                BufferArg::from_raw_parts(h.clone(), words),
                 n_lines as u32,
             );
         }
@@ -1957,7 +1957,7 @@ impl<R: Runtime> HistogramEngine<R> {
         // vectors too.
         let mut extents = vec![n_words, parent_bins * 2, frontier_bins * 2];
         extents.extend(p.iter().chain(&b).chain(&o).map(|&x| x as usize));
-        let line = launch::line_size_for::<R, i64>(&self.client, &extents);
+        let line = launch::line_size_for::<i64>(&self.client, &extents);
         let in_lines = |v: &[u32]| -> Vec<u32> { v.iter().map(|&x| x / line as u32).collect() };
         let mut tb = TableBuilder::new();
         let t_p = tb.push(&in_lines(&p));
@@ -2000,15 +2000,15 @@ impl<R: Runtime> HistogramEngine<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            subtract_batch_kernel::launch_unchecked::<R>(
+            subtract_batch_kernel::launch_unchecked(
                 &self.client,
                 CubeCount::Static(cubes_x, slots.len() as u32, cubes_z),
                 CubeDim::new_1d(block),
                 line,
                 // Scalar counts, not vector counts: the JIT divides by the width.
-                ArrayArg::from_raw_parts(parent.clone(), parent_bins * 2),
-                ArrayArg::from_raw_parts(frontier.clone(), frontier_bins * 2),
-                ArrayArg::from_raw_parts(partials, partial_words),
+                BufferArg::from_raw_parts(parent.clone(), parent_bins * 2),
+                BufferArg::from_raw_parts(frontier.clone(), frontier_bins * 2),
+                BufferArg::from_raw_parts(partials, partial_words),
                 tables.arg(t_p, slots.len()),
                 tables.arg(t_b, slots.len()),
                 tables.arg(t_o, slots.len()),

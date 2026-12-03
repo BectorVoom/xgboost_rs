@@ -14,17 +14,17 @@
 use std::time::Instant;
 
 use anyhow::{Context, bail};
-use cubecl::prelude::ComputeClient;
+use cubecl::prelude::Client;
 
 use xgboost_rs::gpu::ellpack::EllpackLayout;
 use xgboost_rs::gpu::histogram::{
     HistogramBuilder, supports_atomic_add_u32, supports_native_i64_atomics,
 };
 use xgboost_rs::gpu::quantiser::{GradientQuantiser, quantise, quantise_to_device};
-use xgboost_rs::gpu::{BACKEND, DefaultRuntime as R, GradientPair, GradientPairInt64};
+use xgboost_rs::gpu::{BACKEND, GradientPair, GradientPairInt64};
 use xgboost_rs::reference::{cpu_histogram, random_gpairs, random_matrix};
 
-fn sync(client: &ComputeClient<R>) -> anyhow::Result<()> {
+fn sync(client: &Client) -> anyhow::Result<()> {
     cubecl::future::block_on(client.sync())
         .map_err(|e| anyhow::anyhow!("device sync failed: {e:?}"))
 }
@@ -34,13 +34,13 @@ fn env_usize(name: &str, default: usize) -> usize {
 }
 
 /// GPU vs CPU oracle over every kernel path; exact i64 equality required.
-fn run_oracle(client: &ComputeClient<R>) -> anyhow::Result<()> {
+fn run_oracle(client: &Client) -> anyhow::Result<()> {
     println!("== oracle ({BACKEND} runtime) ==");
 
     // Quantiser.
     let gpairs = random_gpairs(4096, 7);
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
-    let device = quantise::<R>(client, &gpairs, &quantiser);
+    let device = quantise(client, &gpairs, &quantiser);
     let host: Vec<GradientPairInt64> =
         gpairs.iter().map(|g| quantiser.to_fixed_point(*g)).collect();
     if device != host {
@@ -82,7 +82,7 @@ fn run_oracle(client: &ComputeClient<R>) -> anyhow::Result<()> {
         let matrix = random_matrix(n_rows, n_features, bins, sparsity, layout, 42);
         let gpairs = random_gpairs(n_rows, 13);
         let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-        let quantised = quantise::<R>(client, &gpairs, &quantiser);
+        let quantised = quantise(client, &gpairs, &quantiser);
         let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
 
         let mut builder = HistogramBuilder::new(client).force_global(force_global);
@@ -103,7 +103,7 @@ fn run_oracle(client: &ComputeClient<R>) -> anyhow::Result<()> {
     let matrix = random_matrix(n_rows, 4, 16, 0.0, EllpackLayout::Dense, 9);
     let gpairs = random_gpairs(n_rows, 29);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(client, &gpairs, &quantiser);
+    let quantised = quantise(client, &gpairs, &quantiser);
     let all: Vec<u32> = (0..n_rows as u32).collect();
     let (left, right): (Vec<u32>, Vec<u32>) = all.iter().partition(|r| *r % 3 == 0);
     let engine = HistogramBuilder::new(client).build(&matrix)?;
@@ -119,7 +119,7 @@ fn run_oracle(client: &ComputeClient<R>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn run_bench(client: &ComputeClient<R>) -> anyhow::Result<()> {
+fn run_bench(client: &Client) -> anyhow::Result<()> {
     let n_rows = env_usize("BENCH_ROWS", 1 << 20);
     let n_features = env_usize("BENCH_FEATURES", 32);
     let bins = env_usize("BENCH_BINS", 256) as u32;
@@ -167,7 +167,7 @@ fn run_bench(client: &ComputeClient<R>) -> anyhow::Result<()> {
             builder = builder.native_i64_atomics(native);
         }
         let engine = builder.build(&matrix)?;
-        let gpairs_dev = quantise_to_device::<R>(client, &gpairs, &quantiser);
+        let gpairs_dev = quantise_to_device(client, &gpairs, &quantiser);
         let all_rows: Vec<u32> = (0..n_rows as u32).collect();
         let rows_dev = engine.upload_rows(&all_rows);
 
@@ -198,7 +198,7 @@ fn run_bench(client: &ComputeClient<R>) -> anyhow::Result<()> {
 /// per-round size and a whole-matrix size. On a cloud VM the slice route
 /// measured 0.35 GB/s at 100 MB — two host copies and pageable staging — so
 /// the choice of route is worth knowing before reading any other number.
-fn run_transfers(client: &ComputeClient<R>) -> anyhow::Result<()> {
+fn run_transfers(client: &Client) -> anyhow::Result<()> {
     println!("\n== transfers ({BACKEND} runtime) ==");
     for &mb in &[4usize, 100] {
         let n = mb << 20;
@@ -233,7 +233,7 @@ fn run_transfers(client: &ComputeClient<R>) -> anyhow::Result<()> {
 /// pools, kernel-cache load) and a kernel's first launch against its
 /// second — the module load, which is the driver's PTX-to-SASS compilation
 /// unless its own cache holds it.
-fn run_startup(client: &ComputeClient<R>, client_ms: f64) -> anyhow::Result<()> {
+fn run_startup(client: &Client, client_ms: f64) -> anyhow::Result<()> {
     println!("== startup ({BACKEND} runtime) ==");
     println!("client creation            {client_ms:8.2} ms");
     let engine = HistogramBuilder::new(client).build(&random_matrix(64, 4, 16, 0.0, EllpackLayout::Dense, 1))?;

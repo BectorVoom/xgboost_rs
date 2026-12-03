@@ -95,10 +95,10 @@ const CPU_SYNC_CUBE_UNITS: u32 = 1;
 /// wavefronts) rather than on operating-system threads.
 ///
 /// The distinction is what makes a shared-memory staging loop worth writing: on
-/// a plane-less runtime `SharedMemory` is ordinary heap and `sync_cube` is a
+/// a plane-less runtime shared memory is ordinary heap and `sync_cube` is a
 /// thread-pool barrier, so the staging costs more than the global-memory
 /// traffic it avoids.
-pub fn has_planes<R: Runtime>(client: &ComputeClient<R>) -> bool {
+pub fn has_planes(client: &Client) -> bool {
     client.properties().hardware.plane_size_max > 1
 }
 
@@ -119,7 +119,7 @@ pub fn has_planes<R: Runtime>(client: &ComputeClient<R>) -> bool {
 /// the `CubeDim(64, 8)` that `CubeDim::new` picks here, because a wider
 /// workgroup halves the number of independently schedulable cubes. Whole
 /// planes of 256 units is the shape that is right on both.
-pub fn elementwise<R: Runtime>(client: &ComputeClient<R>, lanes: usize) -> (CubeCount, CubeDim) {
+pub fn elementwise(client: &Client, lanes: usize) -> (CubeCount, CubeDim) {
     elementwise_with_work(client, lanes, 1)
 }
 
@@ -144,8 +144,8 @@ pub fn elementwise<R: Runtime>(client: &ComputeClient<R>, lanes: usize) -> (Cube
 /// CPU shape is one static split of the range per unit. The run is a runtime
 /// scalar, not a comptime one: it tracks the problem size, and a comptime
 /// argument that did so would recompile the kernel every level.
-pub fn elementwise_runs<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn elementwise_runs(
+    client: &Client,
     lanes: usize,
     work_per_lane: usize,
 ) -> (CubeCount, CubeDim, u32) {
@@ -161,7 +161,7 @@ pub fn elementwise_runs<R: Runtime>(
 /// The run length a plane-less runtime wants for `lanes` split over `units`
 /// (see [`elementwise_runs`]); 1 on a runtime with planes. For kernels whose
 /// grid axes are spoken for and so build their own cube count.
-pub fn run_length<R: Runtime>(client: &ComputeClient<R>, lanes: usize, units: u32) -> u32 {
+pub fn run_length(client: &Client, lanes: usize, units: u32) -> u32 {
     if has_planes(client) {
         1
     } else {
@@ -174,8 +174,8 @@ pub fn run_length<R: Runtime>(client: &ComputeClient<R>, lanes: usize, units: u3
 /// `work_per_lane` is the number of scalar operations one unit performs; it
 /// only matters on a plane-less runtime, where it decides whether a second OS
 /// thread is worth dispatching at all.
-pub fn elementwise_with_work<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn elementwise_with_work(
+    client: &Client,
     lanes: usize,
     work_per_lane: usize,
 ) -> (CubeCount, CubeDim) {
@@ -203,7 +203,7 @@ pub fn elementwise_with_work<R: Runtime>(
 ///
 /// `work_per_lane` survives only as the "is this worth any threads at all"
 /// test, which is a single extra width (1) rather than one per size.
-fn units_per_cube<R: Runtime>(client: &ComputeClient<R>, lanes: usize, work_per_lane: usize) -> u32 {
+fn units_per_cube(client: &Client, lanes: usize, work_per_lane: usize) -> u32 {
     if has_planes(client) {
         return block_1d(client, PREFERRED_BLOCK);
     }
@@ -232,7 +232,7 @@ fn units_per_cube<R: Runtime>(client: &ComputeClient<R>, lanes: usize, work_per_
 /// accumulate exact `i64`, so their result does not depend on how the work was
 /// split across units — without the thrash. See `CPU_SYNC_CUBE_UNITS` for the
 /// measurements behind the number.
-pub fn block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
+pub fn block_1d(client: &Client, preferred: u32) -> u32 {
     let hardware = &client.properties().hardware;
     let plane = hardware.plane_size_max.max(1);
     if plane == 1 {
@@ -255,7 +255,7 @@ pub fn block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
 /// and everything to gain: it is a bandwidth loop, and at one unit it runs on
 /// one core. So it gets [`serial_width`] there and a plane-aligned block
 /// elsewhere.
-pub fn free_block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
+pub fn free_block_1d(client: &Client, preferred: u32) -> u32 {
     if has_planes(client) { block_1d(client, preferred) } else { serial_width(client) }
 }
 
@@ -265,7 +265,7 @@ pub fn free_block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u
 /// For a host that sizes a work table to the machine — the histogram's row
 /// chunks, which should number at least a few per unit — rather than to the
 /// problem. It is the width [`elementwise`] gives a launch worth threading.
-pub fn serial_width<R: Runtime>(client: &ComputeClient<R>) -> u32 {
+pub fn serial_width(client: &Client) -> u32 {
     units_per_cube(client, WORK_PER_CPU_UNIT, 1)
 }
 
@@ -280,7 +280,7 @@ pub fn serial_width<R: Runtime>(client: &ComputeClient<R>) -> u32 {
 /// cooperative kernel there has to shrink its cube to avoid it and gives up all
 /// its parallelism; the serial shape has no barrier at all and so can run
 /// `cube_dim = cores` wide.
-pub fn cooperative<R: Runtime>(client: &ComputeClient<R>) -> bool {
+pub fn cooperative(client: &Client) -> bool {
     has_planes(client)
 }
 
@@ -294,7 +294,7 @@ pub fn cooperative<R: Runtime>(client: &ComputeClient<R>) -> bool {
 /// 0..1, and slot 2's candidate is never read. Plane sizes are powers of two,
 /// so this is a no-op on a GPU; it is the plane-less branch of [`block_1d`],
 /// which clamps to a core count that is not, that needs rounding down.
-pub fn scan_block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u32 {
+pub fn scan_block_1d(client: &Client, preferred: u32) -> u32 {
     let block = block_1d(client, preferred);
     // `prev_power_of_two`: 1 << floor(log2(block)), and never 0.
     1u32 << (u32::BITS - 1 - block.max(1).leading_zeros())
@@ -310,7 +310,7 @@ pub fn scan_block_1d<R: Runtime>(client: &ComputeClient<R>, preferred: u32) -> u
 /// kernels). A partially-filled last row/plane can overprovision cubes past
 /// `cubes`, so the kernel must bounds-check the flattened index itself —
 /// there is no per-cube analogue of `ABSOLUTE_POS`'s implicit bound.
-pub fn cubes_1d<R: Runtime>(client: &ComputeClient<R>, cubes: u32) -> CubeCount {
+pub fn cubes_1d(client: &Client, cubes: u32) -> CubeCount {
     if cubes == 0 {
         return CubeCount::Static(1, 1, 1);
     }
@@ -337,7 +337,7 @@ pub fn cubes_1d<R: Runtime>(client: &ComputeClient<R>, cubes: u32) -> CubeCount 
 /// batch sits at offset 0 that quietly turned the batch subtraction scalar on
 /// every launch — the "vectorised, neutral" result in the design manual was a
 /// kernel that had never been vectorised.
-pub fn line_size_for<R: Runtime, T>(client: &ComputeClient<R>, extents: &[usize]) -> usize {
+pub fn line_size_for<T>(client: &Client, extents: &[usize]) -> usize {
     client
         .io_optimized_vector_sizes(core::mem::size_of::<T>())
         .find(|width| extents.iter().all(|e| e.is_multiple_of(*width)))

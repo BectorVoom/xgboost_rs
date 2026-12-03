@@ -214,10 +214,10 @@ struct Expandable {
 ///
 /// Built once per fit — the ELLPACK and the cut layout are uploaded here, not
 /// per tree — then [`grow`](Self::grow)n once per boosting round.
-pub struct GpuHistGrower<R: Runtime> {
-    client: ComputeClient<R>,
+pub struct GpuHistGrower {
+    client: Client,
     ell: DeviceEllpack,
-    engine: HistogramEngine<R>,
+    engine: HistogramEngine,
     cuts: HistogramCuts,
     param: TrainParam,
     n_rows: usize,
@@ -226,7 +226,7 @@ pub struct GpuHistGrower<R: Runtime> {
     column_sampler: ColumnSampler,
     constraints: InteractionConstraints,
     /// Built once: the cut layout it uploads is fixed for the fit.
-    split_eval: SplitEvaluatorGpu<R>,
+    split_eval: SplitEvaluatorGpu,
     /// Outputs a leaf carries. `1` is the ordinary one-tree-per-target fit;
     /// more makes this a vector-leaf grower, the device counterpart of
     /// `HistGrower::new_multi`.
@@ -247,10 +247,10 @@ pub struct GpuHistGrower<R: Runtime> {
     round: Option<super::objective::DeviceRound>,
 }
 
-impl<R: Runtime> GpuHistGrower<R> {
+impl GpuHistGrower {
     /// Bin `dmat` with `cuts` and upload everything that outlives a tree.
     pub fn new(
-        client: ComputeClient<R>,
+        client: Client,
         dmat: &DMatrix,
         cuts: HistogramCuts,
         param: TrainParam,
@@ -272,7 +272,7 @@ impl<R: Runtime> GpuHistGrower<R> {
     /// there (`gbm` hands it over): a second upload of the same 100 MB was
     /// 25 ms of a 260 ms fit on a T4, 53 ms with a CSR matrix.
     pub fn new_multi(
-        client: ComputeClient<R>,
+        client: Client,
         dmat: &DMatrix,
         values: Option<super::sketch::DeviceValues>,
         cuts: HistogramCuts,
@@ -319,7 +319,7 @@ impl<R: Runtime> GpuHistGrower<R> {
         phases.report_as("setup");
         let n_features = dmat.num_col();
 
-        let split_eval = SplitEvaluatorGpu::<R>::new(
+        let split_eval = SplitEvaluatorGpu::new(
             client.clone(),
             &cuts.cut_ptrs,
             &cuts.cut_values,
@@ -471,7 +471,7 @@ impl<R: Runtime> GpuHistGrower<R> {
         columns: Vec<DeviceGpairsF32>,
         tree: &mut RegTree,
         rng: &mut Mt19937,
-    ) -> Result<(RowPartitioner<R>, Vec<(usize, u32, u32)>)> {
+    ) -> Result<(RowPartitioner, Vec<(usize, u32, u32)>)> {
         // Drawn once per tree, before any split is considered, as
         // `ColumnSampler::Init` is.
         let mut phases = PhaseLog::new(self.client.clone());
@@ -509,7 +509,7 @@ impl<R: Runtime> GpuHistGrower<R> {
             dev_gpairs.iter().map(|d| sum_device_column(&self.client, d)).collect();
         phases.mark("quantise+upload");
 
-        let mut partitioner = RowPartitioner::<R>::all_rows(self.client.clone(), self.n_rows);
+        let mut partitioner = RowPartitioner::all_rows(self.client.clone(), self.n_rows);
         phases.mark("ridx");
         let mut num_leaves: i32 = 1;
         let mut leaf_segments: Vec<(usize, u32, u32)> = Vec::new();
@@ -605,7 +605,7 @@ impl<R: Runtime> GpuHistGrower<R> {
         evaluator: &SplitEvaluator,
         tree: &mut RegTree,
         rng: &mut Mt19937,
-        partitioner: &RowPartitioner<R>,
+        partitioner: &RowPartitioner,
     ) -> Result<ExpandEntry> {
         let (hist, base, slots) = self.take_slots(1);
         let hist_bins = self.frontier_bins(slots);
@@ -935,7 +935,7 @@ impl<R: Runtime> GpuHistGrower<R> {
         batch: &[ExpandEntry],
         left_counts: &[u32],
         dev_gpairs: &[DeviceGpairs],
-        partitioner: &RowPartitioner<R>,
+        partitioner: &RowPartitioner,
         evaluator: &SplitEvaluator,
     ) -> Vec<ExpandEntry> {
         if expandable.is_empty() {

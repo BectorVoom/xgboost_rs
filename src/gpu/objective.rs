@@ -41,10 +41,10 @@ const ROWS_PER_LANE: u32 = REDUCE_ROWS / REDUCE_LANES;
 /// `scale_pos_weight` where the label is exactly one.
 #[cube(launch_unchecked)]
 pub fn squared_error_gradient_kernel(
-    preds: &Array<f32>,
-    labels: &Array<f32>,
-    weights: &Array<f32>,
-    out: &mut Array<f32>,
+    preds: &[f32],
+    labels: &[f32],
+    weights: &[f32],
+    out: &mut [f32],
     n: u32,
     scale_pos_weight: f32,
     #[comptime] weighted: bool,
@@ -71,12 +71,12 @@ pub fn squared_error_gradient_kernel(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn update_predictions_kernel(
-    ridx0: &Array<u32>,
-    ridx1: &Array<u32>,
-    seg_begin: &Array<u32>,
-    seg_side: &Array<u32>,
-    seg_value: &Array<f32>,
-    preds: &mut Array<f32>,
+    ridx0: &[u32],
+    ridx1: &[u32],
+    seg_begin: &[u32],
+    seg_side: &[u32],
+    seg_value: &[f32],
+    preds: &mut [f32],
     n_rows: u32,
     n_seg: u32,
     weight: f32,
@@ -122,10 +122,10 @@ pub fn update_predictions_kernel(
 /// lanes in the same order, so the block sums are the host's.
 #[cube(launch_unchecked)]
 pub fn rmse_lanes_kernel(
-    preds: &Array<f32>,
-    labels: &Array<f32>,
-    weights: &Array<f32>,
-    lanes: &mut Array<f64>,
+    preds: &[f32],
+    labels: &[f32],
+    weights: &[f32],
+    lanes: &mut [f64],
     n: u32,
     n_lanes: u32,
     #[comptime] weighted: bool,
@@ -158,7 +158,7 @@ pub fn rmse_lanes_kernel(
 /// Second half: a unit adds one block's [`REDUCE_LANES`] lane sums in lane
 /// order.
 #[cube(launch_unchecked)]
-pub fn rmse_fold_kernel(lanes: &Array<f64>, out: &mut Array<f64>, n_blocks: u32) {
+pub fn rmse_fold_kernel(lanes: &[f64], out: &mut [f64], n_blocks: u32) {
     let b = ABSOLUTE_POS as u32;
     let live = u32::cast_from(b < n_blocks);
     let block = b * live;
@@ -188,8 +188,8 @@ pub struct DeviceRound {
 
 impl DeviceRound {
     /// Upload the labels and weights once, and the predictions as they are.
-    pub fn new<R: Runtime>(
-        client: &ComputeClient<R>,
+    pub fn new(
+        client: &Client,
         info: &crate::data::MetaInfo,
         preds: &[f32],
     ) -> Self {
@@ -203,14 +203,14 @@ impl DeviceRound {
     }
 
     /// Replace the predictions with the host's.
-    pub fn upload_preds<R: Runtime>(&mut self, client: &ComputeClient<R>, preds: &[f32]) {
+    pub fn upload_preds(&mut self, client: &Client, preds: &[f32]) {
         self.preds = Self::padded(client, preds);
         self.host_stale = false;
     }
 
     /// The predictions with one spare slot after the last row, which the
     /// update kernel's dead units write to.
-    fn padded<R: Runtime>(client: &ComputeClient<R>, preds: &[f32]) -> Handle {
+    fn padded(client: &Client, preds: &[f32]) -> Handle {
         let mut padded = Vec::with_capacity(preds.len() + 1);
         padded.extend_from_slice(preds);
         padded.push(0.0);
@@ -219,9 +219,9 @@ impl DeviceRound {
 
     /// The gradients of `kind` at the current predictions, as the histogram
     /// path takes them.
-    pub fn gradients<R: Runtime>(
+    pub fn gradients(
         &self,
-        client: &ComputeClient<R>,
+        client: &Client,
         kind: DeviceObjective,
     ) -> DeviceGpairsF32 {
         let n = self.n_rows;
@@ -235,14 +235,14 @@ impl DeviceRound {
             DeviceObjective::SquaredError { scale_pos_weight } => {
                 // SAFETY: every index is guarded by `n`, the arrays' length.
                 unsafe {
-                    squared_error_gradient_kernel::launch_unchecked::<R>(
+                    squared_error_gradient_kernel::launch_unchecked(
                         client,
                         count,
                         dim,
-                        ArrayArg::from_raw_parts(self.preds.clone(), n),
-                        ArrayArg::from_raw_parts(self.labels.clone(), n),
-                        ArrayArg::from_raw_parts(weights, n),
-                        ArrayArg::from_raw_parts(out.clone(), 2 * n),
+                        BufferArg::from_raw_parts(self.preds.clone(), n),
+                        BufferArg::from_raw_parts(self.labels.clone(), n),
+                        BufferArg::from_raw_parts(weights, n),
+                        BufferArg::from_raw_parts(out.clone(), 2 * n),
                         n as u32,
                         scale_pos_weight,
                         weighted,
@@ -257,9 +257,9 @@ impl DeviceRound {
     ///
     /// `segments` are `(row buffer, begin, len, value)` in any order; every
     /// position of the row index belongs to exactly one.
-    pub fn update_predictions<R: Runtime>(
+    pub fn update_predictions(
         &mut self,
-        client: &ComputeClient<R>,
+        client: &Client,
         bufs: [&Handle; 2],
         segments: &[(u32, u32, u32, f32)],
         weight: f32,
@@ -288,16 +288,16 @@ impl DeviceRound {
         // SAFETY: positions are guarded by `n_rows`, segments by the search
         // over `n_seg` starts, and the row read is a row of the matrix.
         unsafe {
-            update_predictions_kernel::launch_unchecked::<R>(
+            update_predictions_kernel::launch_unchecked(
                 client,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(bufs[0].clone(), n),
-                ArrayArg::from_raw_parts(bufs[1].clone(), n),
+                BufferArg::from_raw_parts(bufs[0].clone(), n),
+                BufferArg::from_raw_parts(bufs[1].clone(), n),
                 tables.arg(t_begin, begin.len()),
                 tables.arg(t_side, side.len()),
                 tables.arg(t_value, value.len()),
-                ArrayArg::from_raw_parts(self.preds.clone(), n + 1),
+                BufferArg::from_raw_parts(self.preds.clone(), n + 1),
                 n as u32,
                 begin.len() as u32,
                 weight,
@@ -307,7 +307,7 @@ impl DeviceRound {
     }
 
     /// `rmse` over the current predictions — the host metric's number.
-    pub fn rmse<R: Runtime>(&self, client: &ComputeClient<R>) -> f64 {
+    pub fn rmse(&self, client: &Client) -> f64 {
         let n = self.n_rows;
         if n == 0 {
             return 0.0;
@@ -324,14 +324,14 @@ impl DeviceRound {
         let (count, dim) = launch::elementwise(client, n_lanes as usize);
         // SAFETY: every index is clamped or lands on the spare slot.
         unsafe {
-            rmse_lanes_kernel::launch_unchecked::<R>(
+            rmse_lanes_kernel::launch_unchecked(
                 client,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(self.preds.clone(), n),
-                ArrayArg::from_raw_parts(self.labels.clone(), n),
-                ArrayArg::from_raw_parts(weights, n),
-                ArrayArg::from_raw_parts(lanes.clone(), (n_lanes as usize + 1) * 2),
+                BufferArg::from_raw_parts(self.preds.clone(), n),
+                BufferArg::from_raw_parts(self.labels.clone(), n),
+                BufferArg::from_raw_parts(weights, n),
+                BufferArg::from_raw_parts(lanes.clone(), (n_lanes as usize + 1) * 2),
                 n as u32,
                 n_lanes,
                 weighted,
@@ -340,12 +340,12 @@ impl DeviceRound {
         let (count, dim) = launch::elementwise(client, n_blocks as usize);
         // SAFETY: as above.
         unsafe {
-            rmse_fold_kernel::launch_unchecked::<R>(
+            rmse_fold_kernel::launch_unchecked(
                 client,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(lanes, (n_lanes as usize + 1) * 2),
-                ArrayArg::from_raw_parts(out.clone(), (n_blocks as usize + 1) * 2),
+                BufferArg::from_raw_parts(lanes, (n_lanes as usize + 1) * 2),
+                BufferArg::from_raw_parts(out.clone(), (n_blocks as usize + 1) * 2),
                 n_blocks,
             );
         }
@@ -359,7 +359,7 @@ impl DeviceRound {
     }
 
     /// Read the predictions back into `host`.
-    pub fn download<R: Runtime>(&mut self, client: &ComputeClient<R>, host: &mut [f32]) {
+    pub fn download(&mut self, client: &Client, host: &mut [f32]) {
         let bytes = client.read_one_unchecked(self.preds.clone());
         let words: &[f32] = bytemuck::cast_slice(&bytes);
         host.copy_from_slice(&words[..host.len()]);

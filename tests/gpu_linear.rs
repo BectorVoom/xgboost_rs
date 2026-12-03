@@ -159,19 +159,18 @@ fn the_column_reduction_is_bit_identical() {
 #[ignore = "diagnostic, not an assertion"]
 fn probe_f32_rounding() {
     use cubecl::prelude::*;
-    use xgboost_rs::gpu::DefaultRuntime;
     use xgboost_rs::gpu::linear::probe_kernel;
 
     let client = xgboost_rs::gpu::default_client(0);
     let (h, v, dw, g) = (1.25f32, 0.820_967_7f32, 0.37f32, -7.0f32);
     let out = client.empty(6 * size_of::<f32>());
     let scratch = client.empty(2 * size_of::<f32>());
-    probe_kernel::launch::<DefaultRuntime>(
+    probe_kernel::launch(
         &client,
         CubeCount::Static(1, 1, 1),
         CubeDim::new_1d(1),
-        unsafe { ArrayArg::from_raw_parts(out.clone(), 6) },
-        unsafe { ArrayArg::from_raw_parts(scratch, 2) },
+        unsafe { BufferArg::from_raw_parts(out.clone(), 6) },
+        unsafe { BufferArg::from_raw_parts(scratch, 2) },
         h,
         v,
         dw,

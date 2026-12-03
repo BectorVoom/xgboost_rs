@@ -7,7 +7,6 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
 use xgboost_rs::DMatrix;
 use xgboost_rs::data::cuts::build_cuts;
 use xgboost_rs::data::gradient_index::build_gradient_index;
@@ -18,7 +17,7 @@ use xgboost_rs::reference::{Rng, cpu_histogram, random_matrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
-fn client() -> ComputeClient<R> {
+fn client() -> Client {
     xgboost_rs::gpu::default_client(0)
 }
 

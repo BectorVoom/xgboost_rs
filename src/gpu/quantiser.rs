@@ -131,8 +131,8 @@ impl GradientQuantiser {
 /// `[grad, hess]` `i64` values.
 #[cube(launch_unchecked)]
 pub fn quantise_gpair_kernel(
-    gpair: &Array<f32>,
-    out: &mut Array<i64>,
+    gpair: &[f32],
+    out: &mut [i64],
     to_fixed_grad: f64,
     to_fixed_hess: f64,
     n: u32,
@@ -156,8 +156,8 @@ pub fn quantise_gpair_kernel(
 
 /// Launch [`quantise_gpair_kernel`] over `n` gradient pairs, leaving the
 /// result on device (ready to feed `HistogramEngine::build_to_device`).
-pub fn quantise_to_device<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn quantise_to_device(
+    client: &Client,
     gpairs: &[GradientPair],
     quantiser: &GradientQuantiser,
 ) -> super::DeviceGpairs {
@@ -171,12 +171,12 @@ pub fn quantise_to_device<R: Runtime>(
     // SAFETY: the kernel guards every index against the lengths it is
     // given; see the `gpu` module docs on unchecked launches.
     unsafe {
-        quantise_gpair_kernel::launch_unchecked::<R>(
+        quantise_gpair_kernel::launch_unchecked(
             client,
             cube_count,
             cube_dim,
-            ArrayArg::from_raw_parts(in_handle, 2 * n),
-            ArrayArg::from_raw_parts(out_handle.clone(), 2 * n),
+            BufferArg::from_raw_parts(in_handle, 2 * n),
+            BufferArg::from_raw_parts(out_handle.clone(), 2 * n),
             quantiser.to_fixed_point.grad,
             quantiser.to_fixed_point.hess,
             n as u32,
@@ -188,8 +188,8 @@ pub fn quantise_to_device<R: Runtime>(
 
 /// Convenience wrapper around [`quantise_to_device`] that reads the result
 /// back to the host.
-pub fn quantise<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn quantise(
+    client: &Client,
     gpairs: &[GradientPair],
     quantiser: &GradientQuantiser,
 ) -> Vec<GradientPairInt64> {
@@ -223,13 +223,13 @@ const REDUCE_CUBES: u32 = 1024;
 /// partials in cube order, gets the same bound run after run.
 #[cube(launch_unchecked)]
 pub fn gpair_bounds_kernel(
-    gpair: &Array<f32>,
-    partials: &mut Array<f64>,
+    gpair: &[f32],
+    partials: &mut [f64],
     n: u32,
     chunk: u32,
     #[comptime] block: usize,
 ) {
-    let mut s = SharedMemory::<f64>::new(block * 4usize);
+    let mut s = Shared::<[f64]>::new_slice(block * 4usize);
     let t = UNIT_POS_X as usize;
     let begin = CUBE_POS_X * chunk;
     let mut end = begin + chunk;
@@ -290,13 +290,13 @@ pub fn gpair_bounds_kernel(
 /// the root, which the host used to fold before the upload.
 #[cube(launch_unchecked)]
 pub fn gpair_sum_kernel(
-    gpair: &Array<i64>,
-    partials: &mut Array<i64>,
+    gpair: &[i64],
+    partials: &mut [i64],
     n: u32,
     chunk: u32,
     #[comptime] block: usize,
 ) {
-    let mut s = SharedMemory::<i64>::new(block * 2usize);
+    let mut s = Shared::<[i64]>::new_slice(block * 2usize);
     let t = UNIT_POS_X as usize;
     let begin = CUBE_POS_X * chunk;
     let mut end = begin + chunk;
@@ -336,7 +336,7 @@ pub fn gpair_sum_kernel(
 /// Geometry of the two reductions: a plane-aligned cube (one unit on a
 /// plane-less runtime, where the tree reduction then degenerates to the
 /// unit's own loop), and rows per cube.
-fn reduce_geometry<R: Runtime>(client: &ComputeClient<R>, n: usize) -> (u32, u32, u32) {
+fn reduce_geometry(client: &Client, n: usize) -> (u32, u32, u32) {
     let block = super::launch::scan_block_1d(client, 256);
     let cubes = (n as u32).div_ceil(block * 16).clamp(1, REDUCE_CUBES);
     let chunk = (n as u32).div_ceil(cubes).max(1);
@@ -353,15 +353,15 @@ pub struct DeviceGpairsF32 {
 impl DeviceGpairsF32 {
     /// Upload one column. A gradient pair is two `f32`s, which is the
     /// interleaved layout the kernels read, so the slice goes up as it is.
-    pub fn upload<R: Runtime>(client: &ComputeClient<R>, gpairs: &[GradientPair]) -> Self {
+    pub fn upload(client: &Client, gpairs: &[GradientPair]) -> Self {
         let pairs: Vec<[f32; 2]> = gpairs.iter().map(|g| [g.grad, g.hess]).collect();
         Self::upload_pairs(client, pairs)
     }
 
     /// [`Self::upload`] for the objective's pair type, which is the same two
     /// floats.
-    pub fn upload_objective<R: Runtime>(
-        client: &ComputeClient<R>,
+    pub fn upload_objective(
+        client: &Client,
         gpairs: &[crate::objective::GradientPair],
     ) -> Self {
         let pairs: Vec<[f32; 2]> = gpairs.iter().map(|g| [g.grad, g.hess]).collect();
@@ -369,7 +369,7 @@ impl DeviceGpairsF32 {
     }
 
     /// Through the pinned pool (`tables::upload_vec`): 4 MB a round.
-    fn upload_pairs<R: Runtime>(client: &ComputeClient<R>, pairs: Vec<[f32; 2]>) -> Self {
+    fn upload_pairs(client: &Client, pairs: Vec<[f32; 2]>) -> Self {
         let n = pairs.len();
         Self { handle: super::tables::upload_vec(client, pairs), n }
     }
@@ -379,8 +379,8 @@ impl GradientQuantiser {
     /// [`Self::new_multi`] with the bound reduced on the device: the same
     /// `Clip` sums, taken by [`gpair_bounds_kernel`] and joined on the host in
     /// cube order.
-    pub fn new_on_device<R: Runtime>(
-        client: &ComputeClient<R>,
+    pub fn new_on_device(
+        client: &Client,
         columns: &[DeviceGpairsF32],
         total_rows: u64,
     ) -> Self {
@@ -391,12 +391,12 @@ impl GradientQuantiser {
             // SAFETY: the kernel's row loop is bounded by `n` and its cube
             // index by the grid, which is `cubes` wide.
             unsafe {
-                gpair_bounds_kernel::launch_unchecked::<R>(
+                gpair_bounds_kernel::launch_unchecked(
                     client,
                     CubeCount::Static(cubes, 1, 1),
                     CubeDim::new_1d(block),
-                    ArrayArg::from_raw_parts(col.handle.clone(), col.n * 2),
-                    ArrayArg::from_raw_parts(partials.clone(), cubes as usize * 4),
+                    BufferArg::from_raw_parts(col.handle.clone(), col.n * 2),
+                    BufferArg::from_raw_parts(partials.clone(), cubes as usize * 4),
                     col.n as u32,
                     chunk,
                     block as usize,
@@ -420,8 +420,8 @@ impl GradientQuantiser {
 }
 
 /// [`quantise_to_device`] for a column already on the device.
-pub fn quantise_device_column<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn quantise_device_column(
+    client: &Client,
     column: &DeviceGpairsF32,
     quantiser: &GradientQuantiser,
 ) -> super::DeviceGpairs {
@@ -430,12 +430,12 @@ pub fn quantise_device_column<R: Runtime>(
     let (cube_count, cube_dim) = super::launch::elementwise(client, n);
     // SAFETY: the kernel guards every index against `n`.
     unsafe {
-        quantise_gpair_kernel::launch_unchecked::<R>(
+        quantise_gpair_kernel::launch_unchecked(
             client,
             cube_count,
             cube_dim,
-            ArrayArg::from_raw_parts(column.handle.clone(), 2 * n),
-            ArrayArg::from_raw_parts(out_handle.clone(), 2 * n),
+            BufferArg::from_raw_parts(column.handle.clone(), 2 * n),
+            BufferArg::from_raw_parts(out_handle.clone(), 2 * n),
             quantiser.to_fixed_point.grad,
             quantiser.to_fixed_point.hess,
             n as u32,
@@ -445,20 +445,20 @@ pub fn quantise_device_column<R: Runtime>(
 }
 
 /// The exact sum of a quantised column, reduced on the device.
-pub fn sum_device_column<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn sum_device_column(
+    client: &Client,
     column: &super::DeviceGpairs,
 ) -> GradientPairInt64 {
     let (block, cubes, chunk) = reduce_geometry(client, column.n);
     let partials = client.empty(cubes as usize * 2 * size_of::<i64>());
     // SAFETY: as for `gpair_bounds_kernel`.
     unsafe {
-        gpair_sum_kernel::launch_unchecked::<R>(
+        gpair_sum_kernel::launch_unchecked(
             client,
             CubeCount::Static(cubes, 1, 1),
             CubeDim::new_1d(block),
-            ArrayArg::from_raw_parts(column.handle.clone(), column.n * 2),
-            ArrayArg::from_raw_parts(partials.clone(), cubes as usize * 2),
+            BufferArg::from_raw_parts(column.handle.clone(), column.n * 2),
+            BufferArg::from_raw_parts(partials.clone(), cubes as usize * 2),
             column.n as u32,
             chunk,
             block as usize,

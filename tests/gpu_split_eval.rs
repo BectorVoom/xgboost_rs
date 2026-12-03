@@ -6,7 +6,6 @@
 //! sums are exact, so agreement must be exact too: same feature, same
 //! threshold, same default direction, same `loss_chg` bits.
 
-use xgboost_rs::gpu::DefaultRuntime as R;
 use xgboost_rs::gpu::GradientPairInt64;
 use xgboost_rs::gpu::evaluate_splits::{NodeInput, SplitConfig, SplitEvaluatorGpu};
 use xgboost_rs::parameters::MonotoneConstraint;
@@ -15,7 +14,7 @@ use xgboost_rs::tree::param::{GradStats, SplitEntry, TrainParam};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
-fn client() -> cubecl::prelude::ComputeClient<R> {
+fn client() -> cubecl::prelude::Client {
     xgboost_rs::gpu::default_client(0)
 }
 
@@ -185,7 +184,7 @@ fn check(case: &Case, p: &TrainParam, constraints: &[MonotoneConstraint], allowe
     };
 
     let client = client();
-    let gpu = SplitEvaluatorGpu::<R>::new(
+    let gpu = SplitEvaluatorGpu::new(
         client.clone(),
         &case.cut_ptrs,
         &case.cut_values,
@@ -373,7 +372,7 @@ fn batches_nodes_independently() {
         monotone: vec![0; n_features],
     };
     let client = client();
-    let gpu = SplitEvaluatorGpu::<R>::new(
+    let gpu = SplitEvaluatorGpu::new(
         client.clone(),
         &case.cut_ptrs,
         &case.cut_values,

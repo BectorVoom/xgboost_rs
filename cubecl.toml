@@ -11,6 +11,9 @@
 # use_shared/native_i64/has_constraint/...), so one test run compiles dozens of
 # distinct kernels, each one a separate SPIR-V or PTX compile.
 #
+# Since CubeCL 0.11 the cache is a flag, and where it lives is the active
+# environment's `path` (below): `target` puts it under `target/environment`.
+#
 # The cache key is `KernelId::stable_hash()`, the same identity that already
 # separates two `#[comptime]` specialisations, and the directory is versioned
 # per CubeCL release — so this cannot serve a stale binary across an upgrade.
@@ -19,4 +22,7 @@
 #
 # Requires the wgpu backend's `spirv` feature, which `cubecl/vulkan` enables;
 # the plain WGSL path writes no cache.
-cache = "target"
+cache = true
+
+[environment]
+path = "target"

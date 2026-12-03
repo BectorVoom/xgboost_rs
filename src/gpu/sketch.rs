@@ -66,7 +66,7 @@ pub const MAX_DEVICE_BIN: usize = 1024;
 
 /// Fill `buf` with `value`.
 #[cube(launch_unchecked)]
-pub fn fill_u32_kernel(buf: &mut Array<u32>, value: u32, n: u32) {
+pub fn fill_u32_kernel(buf: &mut [u32], value: u32, n: u32) {
     let i = ABSOLUTE_POS as u32;
     if i < n {
         buf[i as usize] = value;
@@ -82,7 +82,7 @@ fn float_key(v: f32) -> u32 {
     let mut bits = u32::reinterpret(v);
     // By the bits, not `v != v`, which the CPU runtime's compiler folds away.
     if is_nan_bits(bits) {
-        0xFFFF_FFFFu32.into()
+        0xFFFF_FFFFu32
     } else {
         if bits == 0x8000_0000u32 {
             bits = 0u32;
@@ -105,10 +105,10 @@ fn key_float(k: u32) -> f32 {
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn float_keys_kernel(
-    row_ptr: &Array<u32>,
-    index: &Array<u32>,
-    value: &Array<f32>,
-    keys: &mut Array<u32>,
+    row_ptr: &[u32],
+    index: &[u32],
+    value: &[f32],
+    keys: &mut [u32],
     n_entries: u32,
     n_rows: u32,
     row_stride: u32,
@@ -139,12 +139,12 @@ pub fn float_keys_kernel(
 
 /// Inclusive Hillis–Steele scan of `s` over the cube, in place.
 #[cube]
-fn scan_inclusive(s: &mut SharedMemory<u32>, #[comptime] block: u32) {
+fn scan_inclusive(s: &mut Shared<[u32]>, #[comptime] block: u32) {
     let t = UNIT_POS_X as usize;
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block {
         let d = off.read();
-        let add = if UNIT_POS_X >= d { s[t - d as usize] } else { 0u32.into() };
+        let add = if UNIT_POS_X >= d { s[t - d as usize] } else { 0u32 };
         sync_cube();
         if UNIT_POS_X >= d {
             s[t] += add;
@@ -159,8 +159,8 @@ fn scan_inclusive(s: &mut SharedMemory<u32>, #[comptime] block: u32) {
 /// scan in memory order is the LSD pass's slot table.
 #[cube(launch_unchecked)]
 pub fn radix_count_kernel(
-    keys: &Array<u32>,
-    counts: &mut Array<u32>,
+    keys: &[u32],
+    counts: &mut [u32],
     n_tiles: u32,
     seg: u32,
     shift: u32,
@@ -170,7 +170,7 @@ pub fn radix_count_kernel(
 ) {
     let tile = CUBE_POS_X;
     let f = CUBE_POS_Y;
-    let hist = SharedMemory::<Atomic<u32>>::new(radix as usize);
+    let hist = Shared::<[Atomic<u32>]>::new_slice(radix as usize);
     let t = UNIT_POS_X;
     // `radix == block` here, one counter per unit.
     hist[t as usize].store(0u32);
@@ -192,20 +192,20 @@ pub fn radix_count_kernel(
 /// in memory order; a cube per column.
 #[cube(launch_unchecked)]
 pub fn radix_scan_kernel(
-    counts: &Array<u32>,
-    offsets: &mut Array<u32>,
+    counts: &[u32],
+    offsets: &mut [u32],
     len: u32,
     #[comptime] block: u32,
 ) {
     let f = CUBE_POS_X;
     let base = f * len;
-    let mut s = SharedMemory::<u32>::new(block as usize);
+    let mut s = Shared::<[u32]>::new_slice(block as usize);
     let t = UNIT_POS_X;
     let carry = RuntimeCell::<u32>::new(0u32);
     let start = RuntimeCell::<u32>::new(0u32);
     while start.read() < len {
         let i = start.read() + t;
-        let v = if i < len { counts[(base + i) as usize] } else { 0u32.into() };
+        let v = if i < len { counts[(base + i) as usize] } else { 0u32 };
         s[t as usize] = v;
         sync_cube();
         scan_inclusive(&mut s, block);
@@ -226,9 +226,9 @@ pub fn radix_scan_kernel(
 /// every key.
 #[cube]
 fn split_by_bit(
-    src: &SharedMemory<u32>,
-    dst: &mut SharedMemory<u32>,
-    s_scan: &mut SharedMemory<u32>,
+    src: &Shared<[u32]>,
+    dst: &mut Shared<[u32]>,
+    s_scan: &mut Shared<[u32]>,
     bit: u32,
     #[comptime] block: u32,
     #[comptime] items: u32,
@@ -273,10 +273,10 @@ fn split_by_bit(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn radix_scatter_kernel(
-    keys_in: &Array<u32>,
-    keys_out: &mut Array<u32>,
-    counts: &Array<u32>,
-    offsets: &Array<u32>,
+    keys_in: &[u32],
+    keys_out: &mut [u32],
+    counts: &[u32],
+    offsets: &[u32],
     n_tiles: u32,
     seg: u32,
     shift: u32,
@@ -291,10 +291,10 @@ pub fn radix_scatter_kernel(
     let tile_len = block * items;
     let base = f * seg + tile * tile_len;
 
-    let mut a = SharedMemory::<u32>::new((block * items) as usize);
-    let mut b = SharedMemory::<u32>::new((block * items) as usize);
-    let mut s_scan = SharedMemory::<u32>::new(block as usize);
-    let mut s_start = SharedMemory::<u32>::new(radix as usize);
+    let mut a = Shared::<[u32]>::new_slice((block * items) as usize);
+    let mut b = Shared::<[u32]>::new_slice((block * items) as usize);
+    let mut s_scan = Shared::<[u32]>::new_slice(block as usize);
+    let mut s_start = Shared::<[u32]>::new_slice(radix as usize);
 
     // Stage the tile, coalesced.
     let mut k = 0u32;
@@ -341,7 +341,7 @@ pub fn radix_scatter_kernel(
 /// Index of the first key of the column at or above `key`, over
 /// `sorted[base .. base + len]`.
 #[cube]
-fn lower_bound(sorted: &Array<u32>, base: u32, len: u32, key: u32) -> u32 {
+fn lower_bound(sorted: &[u32], base: u32, len: u32, key: u32) -> u32 {
     let lo = RuntimeCell::<u32>::new(0u32);
     let n = RuntimeCell::<u32>::new(len);
     while n.read() > 0u32 {
@@ -370,9 +370,9 @@ fn lower_bound(sorted: &Array<u32>, base: u32, len: u32, key: u32) -> u32 {
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn cuts_kernel(
-    sorted: &Array<u32>,
-    out: &mut Array<f32>,
-    out_count: &mut Array<u32>,
+    sorted: &[u32],
+    out: &mut [f32],
+    out_count: &mut [u32],
     seg: u32,
     max_bin: u32,
     #[comptime] block: u32,
@@ -382,8 +382,8 @@ pub fn cuts_kernel(
     let base = f * seg;
     let t = UNIT_POS_X;
     let out_base = f * (max_bin + 1u32);
-    let mut s = SharedMemory::<u32>::new(block as usize);
-    let mut cand = SharedMemory::<u32>::new(max_device_bin as usize);
+    let mut s = Shared::<[u32]>::new_slice(block as usize);
+    let mut cand = Shared::<[u32]>::new_slice(max_device_bin as usize);
 
     // Present keys: everything below the first sentinel. Uniform.
     let n = lower_bound(sorted, base, seg, 0xFFFF_FFFFu32);
@@ -396,7 +396,7 @@ pub fn cuts_kernel(
     while i.read() < n {
         let idx = i.read();
         let start = if idx == 0u32 {
-            true.into()
+            true
         } else {
             sorted[(base + idx) as usize] != sorted[(base + idx - 1u32) as usize]
         };
@@ -434,10 +434,10 @@ pub fn cuts_kernel(
                 if idx > 0u32 {
                     sorted[(base + idx) as usize] != sorted[(base + idx - 1u32) as usize]
                 } else {
-                    false.into()
+                    false
                 }
             } else {
-                false.into()
+                false
             };
             let v = u32::cast_from(flag);
             s[t as usize] = v;
@@ -534,7 +534,7 @@ fn host_forced() -> bool {
 }
 
 /// Whether [`device_cuts`] applies to this fit; the host sketch otherwise.
-pub fn applies<R: Runtime>(client: &ComputeClient<R>, dmat: &DMatrix, max_bin: u32) -> bool {
+pub fn applies(client: &Client, dmat: &DMatrix, max_bin: u32) -> bool {
     !host_forced()
         && launch::has_planes(client)
         && dmat.info().weights.is_none()
@@ -581,7 +581,7 @@ impl DeviceValues {
     ///
     /// Through the pinned pool (`tables::upload_vec`): the client's slice
     /// route moved 100 MB in 290 ms on a cloud VM.
-    pub fn upload<R: Runtime>(client: &ComputeClient<R>, dmat: &DMatrix) -> Self {
+    pub fn upload(client: &Client, dmat: &DMatrix) -> Self {
         let (n_rows, n_cols) = (dmat.num_row(), dmat.num_col());
         let n_entries = dmat.value.len();
         let dense_input =
@@ -604,8 +604,8 @@ impl DeviceValues {
 }
 
 /// `build_cuts` on the device. The caller checks [`applies`] first.
-pub fn device_cuts<R: Runtime>(
-    client: &ComputeClient<R>,
+pub fn device_cuts(
+    client: &Client,
     values: &DeviceValues,
     max_bin: u32,
 ) -> HistogramCuts {
@@ -622,11 +622,11 @@ pub fn device_cuts<R: Runtime>(
         let (count, dim) = launch::elementwise(client, total);
         // SAFETY: the kernel guards its index against `n`.
         unsafe {
-            fill_u32_kernel::launch_unchecked::<R>(
+            fill_u32_kernel::launch_unchecked(
                 client,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(keys.clone(), total),
+                BufferArg::from_raw_parts(keys.clone(), total),
                 SENTINEL,
                 total as u32,
             );
@@ -637,14 +637,14 @@ pub fn device_cuts<R: Runtime>(
         // SAFETY: the entry index is guarded, and every cell it names is
         // inside the `n_cols * seg` buffer.
         unsafe {
-            float_keys_kernel::launch_unchecked::<R>(
+            float_keys_kernel::launch_unchecked(
                 client,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(values.row_ptr.clone(), values.row_ptr_len),
-                ArrayArg::from_raw_parts(values.index.clone(), values.index_len),
-                ArrayArg::from_raw_parts(values.value.clone(), values.n_entries),
-                ArrayArg::from_raw_parts(keys.clone(), total),
+                BufferArg::from_raw_parts(values.row_ptr.clone(), values.row_ptr_len),
+                BufferArg::from_raw_parts(values.index.clone(), values.index_len),
+                BufferArg::from_raw_parts(values.value.clone(), values.n_entries),
+                BufferArg::from_raw_parts(keys.clone(), total),
                 values.n_entries as u32,
                 n_rows as u32,
                 n_cols as u32,
@@ -666,12 +666,12 @@ pub fn device_cuts<R: Runtime>(
         // SAFETY: every index is derived from the grid and the table sizes
         // the buffers were allocated with.
         unsafe {
-            radix_count_kernel::launch_unchecked::<R>(
+            radix_count_kernel::launch_unchecked(
                 client,
                 tile_count.clone(),
                 tile_dim,
-                ArrayArg::from_raw_parts(keys.clone(), total),
-                ArrayArg::from_raw_parts(counts.clone(), table),
+                BufferArg::from_raw_parts(keys.clone(), total),
+                BufferArg::from_raw_parts(counts.clone(), table),
                 n_tiles,
                 seg,
                 shift,
@@ -679,23 +679,23 @@ pub fn device_cuts<R: Runtime>(
                 SORT_ITEMS,
                 RADIX,
             );
-            radix_scan_kernel::launch_unchecked::<R>(
+            radix_scan_kernel::launch_unchecked(
                 client,
                 CubeCount::Static(n_cols as u32, 1, 1),
                 tile_dim,
-                ArrayArg::from_raw_parts(counts.clone(), table),
-                ArrayArg::from_raw_parts(offsets.clone(), table),
+                BufferArg::from_raw_parts(counts.clone(), table),
+                BufferArg::from_raw_parts(offsets.clone(), table),
                 RADIX * n_tiles,
                 SORT_BLOCK,
             );
-            radix_scatter_kernel::launch_unchecked::<R>(
+            radix_scatter_kernel::launch_unchecked(
                 client,
                 tile_count.clone(),
                 tile_dim,
-                ArrayArg::from_raw_parts(keys.clone(), total),
-                ArrayArg::from_raw_parts(scratch.clone(), total),
-                ArrayArg::from_raw_parts(counts.clone(), table),
-                ArrayArg::from_raw_parts(offsets.clone(), table),
+                BufferArg::from_raw_parts(keys.clone(), total),
+                BufferArg::from_raw_parts(scratch.clone(), total),
+                BufferArg::from_raw_parts(counts.clone(), table),
+                BufferArg::from_raw_parts(offsets.clone(), table),
                 n_tiles,
                 seg,
                 shift,
@@ -714,13 +714,13 @@ pub fn device_cuts<R: Runtime>(
     // SAFETY: a cube per column, every index inside its column and its slice
     // of `out`, which holds `max_bin + 1` per column.
     unsafe {
-        cuts_kernel::launch_unchecked::<R>(
+        cuts_kernel::launch_unchecked(
             client,
             CubeCount::Static(n_cols as u32, 1, 1),
             tile_dim,
-            ArrayArg::from_raw_parts(keys.clone(), total),
-            ArrayArg::from_raw_parts(out.clone(), n_cols * width),
-            ArrayArg::from_raw_parts(out_count.clone(), n_cols),
+            BufferArg::from_raw_parts(keys.clone(), total),
+            BufferArg::from_raw_parts(out.clone(), n_cols * width),
+            BufferArg::from_raw_parts(out_count.clone(), n_cols),
             seg,
             max_bin,
             SORT_BLOCK,

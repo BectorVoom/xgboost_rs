@@ -8,7 +8,6 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
 use xgboost_rs::gpu::ellpack::{DeviceEllpack, EllpackLayout, EllpackMatrix};
 use xgboost_rs::gpu::row_partitioner::{
     RowPartitioner, SegmentSplit, supports_sparse_layout,
@@ -17,7 +16,7 @@ use xgboost_rs::reference::random_matrix;
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
-fn client() -> ComputeClient<R> {
+fn client() -> Client {
     xgboost_rs::gpu::default_client(0)
 }
 
@@ -78,7 +77,7 @@ fn check_with_bits(m: &EllpackMatrix, initial: &[u32], splits: &[SegmentSplit], 
     };
     let sparse = m.layout == EllpackLayout::Sparse;
     let supported = supports_sparse_layout(&client);
-    let mut part = RowPartitioner::<R>::new(client, initial);
+    let mut part = RowPartitioner::new(client, initial);
 
     let outcome = part.partition(&ell, splits);
 
@@ -235,7 +234,7 @@ fn successive_levels_compose() {
     let rows: Vec<u32> = (0..50_000).collect();
     let client = client();
     let ell = DeviceEllpack::upload(&client, &m);
-    let mut part = RowPartitioner::<R>::new(client, &rows);
+    let mut part = RowPartitioner::new(client, &rows);
 
     let root = numeric(0, 50_000, 2, 15, false);
     let n_left = part.partition(&ell, std::slice::from_ref(&root)).unwrap()[0];

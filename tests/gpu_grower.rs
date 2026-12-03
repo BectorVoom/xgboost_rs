@@ -10,7 +10,6 @@
 
 use cubecl::prelude::*;
 
-use xgboost_rs::gpu::DefaultRuntime as R;
 use xgboost_rs::data::cuts::build_cuts;
 use xgboost_rs::data::gradient_index::build_gradient_index;
 use xgboost_rs::objective::GradientPair;
@@ -23,7 +22,7 @@ use xgboost_rs::{Context, DMatrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
-fn client() -> ComputeClient<R> {
+fn client() -> Client {
     xgboost_rs::gpu::default_client(0)
 }
 
@@ -80,7 +79,7 @@ fn compare(dmat: &DMatrix, gpair: &[GradientPair], param: TrainParam, max_bin: u
     let mut gpu_tree = RegTree::new(dmat.num_col());
     let mut gpu_ctx = context();
     let mut gpu =
-        GpuHistGrower::<R>::new(client(), dmat, cuts.clone(), param.clone()).unwrap();
+        GpuHistGrower::new(client(), dmat, cuts.clone(), param.clone()).unwrap();
     gpu.grow(gpair, &mut gpu_tree, gpu_ctx.rng()).unwrap();
 
     assert_eq!(gpu_tree.num_nodes(), cpu_tree.num_nodes(), "node count");
@@ -230,7 +229,7 @@ fn leaf_segments_cover_every_row_once() {
 
     let mut tree = RegTree::new(d.num_col());
     let mut ctx = context();
-    let mut gpu = GpuHistGrower::<R>::new(client(), &d, cuts, param).unwrap();
+    let mut gpu = GpuHistGrower::new(client(), &d, cuts, param).unwrap();
     let grown = gpu.grow(&gpair, &mut tree, ctx.rng()).unwrap();
 
     let mut seen = vec![0u32; d.num_row()];

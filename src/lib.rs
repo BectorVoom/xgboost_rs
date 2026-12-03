@@ -131,7 +131,8 @@
 //! # One kernel source, CPU and GPU
 //!
 //! The [`gpu`] kernels are runtime-generic, and "runtime" includes the host.
-//! Every kernel is written once, over `R: Runtime`, and the backend is a cargo
+//! Every kernel is written once, against CubeCL's runtime-erased `Client`, and
+//! the backend is a cargo
 //! feature:
 //!
 //! | build | runs on | needs | trains? |
@@ -149,7 +150,7 @@
 //! quantising the gradients before accumulating them.
 //!
 //! Two things about a host runtime reach into the kernels rather than staying
-//! in the launcher, and [`gpu`]'s module docs give the detail: `SharedMemory` is
+//! in the launcher, and [`gpu`]'s module docs give the detail: shared memory is
 //! reused across cubes when cubes execute sequentially, so every kernel that
 //! declares one ends with a `sync_cube`; and a "unit" is an OS thread when the
 //! runtime has no SIMD planes, so [`gpu::launch`] sizes a workgroup from the

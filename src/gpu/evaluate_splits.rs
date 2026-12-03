@@ -75,7 +75,7 @@ fn threshold_l1(sum_grad: f64, alpha: f32) -> f64 {
     if sum_grad > a {
         sum_grad - a
     } else {
-        if sum_grad < -a { sum_grad + a } else { 0.0f64.into() }
+        if sum_grad < -a { sum_grad + a } else { 0.0f64 }
     }
 }
 
@@ -110,7 +110,7 @@ fn calc_weight(
         let dw = -threshold_l1(g, alpha) / (h + f64::cast_from(lambda));
         f32::cast_from(clamp_delta(dw, max_delta_step, has_mds))
     } else {
-        0.0f32.into()
+        0.0f32
     }
 }
 
@@ -155,7 +155,7 @@ fn calc_gain_given_weight(
             narrowed_div(f32::cast_from(num * num), f32::cast_from(h + f64::cast_from(lambda)))
         }
     } else {
-        0.0f32.into()
+        0.0f32
     }
 }
 
@@ -268,7 +268,7 @@ fn split_gain(
                 );
                 gain - parent_gain
             } else {
-                0.0f32.into()
+                0.0f32
             }
         } else {
             // Nothing can move a child's weight off the unconstrained optimum,
@@ -281,7 +281,7 @@ fn split_gain(
                 - parent_gain
         }
     } else {
-        0.0f32.into()
+        0.0f32
     }
 }
 
@@ -300,13 +300,13 @@ fn closed_form_gain(g: f64, h: f64, lambda: f32, alpha: f32) -> f32 {
 /// Hillis-Steele over `i64`, so the result is exact and independent of the
 /// block size — the property the module docs rest on.
 #[cube]
-fn scan_tile(s_scan: &mut SharedMemory<i64>, #[comptime] block: usize) {
+fn scan_tile(s_scan: &mut Shared<[i64]>, #[comptime] block: usize) {
     let t = UNIT_POS_X as usize;
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block as u32 {
         let d = off.read();
-        let ag = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize] } else { 0i64.into() };
-        let ah = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize + 1] } else { 0i64.into() };
+        let ag = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize] } else { 0i64 };
+        let ah = if UNIT_POS_X >= d { s_scan[(t - d as usize) * 2usize + 1] } else { 0i64 };
         sync_cube();
         if UNIT_POS_X >= d {
             s_scan[t * 2usize] += ag;
@@ -321,11 +321,11 @@ fn scan_tile(s_scan: &mut SharedMemory<i64>, #[comptime] block: usize) {
 /// arrays) down to slot 0, using [`better`].
 #[cube]
 fn reduce_best(
-    s_gain: &mut SharedMemory<f32>,
-    s_rank: &mut SharedMemory<u32>,
-    s_bin: &mut SharedMemory<u32>,
-    s_dir: &mut SharedMemory<u32>,
-    s_left: &mut SharedMemory<i64>,
+    s_gain: &mut Shared<[f32]>,
+    s_rank: &mut Shared<[u32]>,
+    s_bin: &mut Shared<[u32]>,
+    s_dir: &mut Shared<[u32]>,
+    s_left: &mut Shared<[i64]>,
     #[comptime] block: usize,
 ) {
     let stride = RuntimeCell::<u32>::new((block / 2usize) as u32);
@@ -404,21 +404,21 @@ fn reduce_best(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_feature_kernel(
-    hist: &Array<i64>,
-    cut_ptrs: &Array<u32>,
-    cut_values: &Array<f32>,
-    min_values: &Array<f32>,
-    node_hist_base: &Array<u32>,
-    parent_sum: &Array<i64>,
-    root_gain: &Array<f32>,
-    node_lower: &Array<f32>,
-    node_upper: &Array<f32>,
-    feature_mask: &Array<u32>,
-    monotone: &Array<i32>,
-    out_loss_chg: &mut Array<f32>,
-    out_sindex: &mut Array<u32>,
-    out_split_value: &mut Array<f32>,
-    out_left: &mut Array<i64>,
+    hist: &[i64],
+    cut_ptrs: &[u32],
+    cut_values: &[f32],
+    min_values: &[f32],
+    node_hist_base: &[u32],
+    parent_sum: &[i64],
+    root_gain: &[f32],
+    node_lower: &[f32],
+    node_upper: &[f32],
+    feature_mask: &[u32],
+    monotone: &[i32],
+    out_loss_chg: &mut [f32],
+    out_sindex: &mut [u32],
+    out_split_value: &mut [f32],
+    out_left: &mut [i64],
     to_float_grad: f64,
     to_float_hess: f64,
     lambda: f32,
@@ -443,21 +443,21 @@ pub fn evaluate_feature_kernel(
     // 0 rather than branched away, so that every index below stays in range;
     // its result is simply not written out.
     let live_cand = coop || raw_cand < n_cands;
-    let cand_ix = if live_cand { raw_cand } else { 0u32.into() };
+    let cand_ix = if live_cand { raw_cand } else { 0u32 };
     let cand = cand_ix as usize;
     // The cooperative grid already carries the two coordinates on its axes;
     // only the flattened one has to divide them back out.
     let node = if coop { CUBE_POS_X } else { cand_ix / n_features };
     let fidx = if coop { CUBE_POS_Y } else { cand_ix - node * n_features };
 
-    let mut s_gain = SharedMemory::<f32>::new(block);
-    let mut s_rank = SharedMemory::<u32>::new(block);
-    let mut s_bin = SharedMemory::<u32>::new(block);
-    let mut s_dir = SharedMemory::<u32>::new(block);
-    let mut s_left = SharedMemory::<i64>::new(block * 2usize);
+    let mut s_gain = Shared::<[f32]>::new_slice(block);
+    let mut s_rank = Shared::<[u32]>::new_slice(block);
+    let mut s_bin = Shared::<[u32]>::new_slice(block);
+    let mut s_dir = Shared::<[u32]>::new_slice(block);
+    let mut s_left = Shared::<[i64]>::new_slice(block * 2usize);
     // Tile scan buffer, plus two slots for the running carry across tiles.
-    let mut s_scan = SharedMemory::<i64>::new(block * 2usize);
-    let mut s_carry = SharedMemory::<i64>::new(2usize);
+    let mut s_scan = Shared::<[i64]>::new_slice(block * 2usize);
+    let mut s_carry = Shared::<[i64]>::new_slice(2usize);
 
     let t = UNIT_POS_X as usize;
     // This unit's running best, in registers; it reaches the shared slot only
@@ -478,7 +478,7 @@ pub fn evaluate_feature_kernel(
     // A masked-out feature scans nothing and so yields the empty candidate.
     // Zeroing the width rather than returning early keeps every thread of the
     // workgroup on the same `sync_cube` sequence.
-    let n_bins_feature = if masked { 0u32.into() } else { iend - ibegin };
+    let n_bins_feature = if masked { 0u32 } else { iend - ibegin };
     let base = node_hist_base[node as usize];
 
     let pg = parent_sum[(node * 2u32) as usize];
@@ -555,8 +555,8 @@ pub fn evaluate_feature_kernel(
         let i = tile.read() + UNIT_POS_X;
         let live = i < n_bins_feature;
         let cell = (base + ibegin + i) as usize;
-        let own_g = if live { hist[cell * 2usize] } else { 0i64.into() };
-        let own_h = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
+        let own_g = if live { hist[cell * 2usize] } else { 0i64 };
+        let own_h = if live { hist[cell * 2usize + 1] } else { 0i64 };
         s_scan[t * 2usize] = own_g;
         s_scan[t * 2usize + 1] = own_h;
         sync_cube();
@@ -679,10 +679,10 @@ pub fn evaluate_feature_kernel(
             let step = btile.read() + UNIT_POS_X;
             let live = step < n_bins_feature;
             // Descending bin order.
-            let i = if live { n_bins_feature - 1u32 - step } else { 0u32.into() };
+            let i = if live { n_bins_feature - 1u32 - step } else { 0u32 };
             let cell = (base + ibegin + i) as usize;
-            let own_g = if live { hist[cell * 2usize] } else { 0i64.into() };
-            let own_h = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
+            let own_g = if live { hist[cell * 2usize] } else { 0i64 };
+            let own_h = if live { hist[cell * 2usize + 1] } else { 0i64 };
             s_scan[t * 2usize] = own_g;
             s_scan[t * 2usize + 1] = own_h;
             sync_cube();
@@ -798,16 +798,16 @@ pub fn evaluate_feature_kernel(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn reduce_candidates_kernel(
-    in_loss_chg: &Array<f32>,
-    in_sindex: &Array<u32>,
-    in_split_value: &Array<f32>,
-    in_left: &Array<i64>,
+    in_loss_chg: &[f32],
+    in_sindex: &[u32],
+    in_split_value: &[f32],
+    in_left: &[i64],
     // Packed so a batch costs one host round trip rather than four: five
     // `i64` per node, `[sindex, left_grad, left_hess, gain_bits, value_bits]`,
     // the two floats carried as their `u32` bit patterns. Each read back is a
     // full pipeline drain — on the CPU runtime, a thread hand-off — and a
     // level pays it once.
-    out: &mut Array<i64>,
+    out: &mut [i64],
     n_features: u32,
     n_nodes: u32,
     #[comptime] coop: bool,
@@ -817,13 +817,13 @@ pub fn reduce_candidates_kernel(
     // dead unit is folded onto node 0 so every index stays in range.
     let raw_node = if coop { CUBE_POS_X } else { ABSOLUTE_POS as u32 };
     let live = coop || raw_node < n_nodes;
-    let node = if live { raw_node } else { 0u32.into() };
+    let node = if live { raw_node } else { 0u32 };
 
-    let mut s_gain = SharedMemory::<f32>::new(block);
-    let mut s_rank = SharedMemory::<u32>::new(block);
-    let mut s_sindex = SharedMemory::<u32>::new(block);
-    let mut s_value = SharedMemory::<f32>::new(block);
-    let mut s_left = SharedMemory::<i64>::new(block * 2usize);
+    let mut s_gain = Shared::<[f32]>::new_slice(block);
+    let mut s_rank = Shared::<[u32]>::new_slice(block);
+    let mut s_sindex = Shared::<[u32]>::new_slice(block);
+    let mut s_value = Shared::<[f32]>::new_slice(block);
+    let mut s_left = Shared::<[i64]>::new_slice(block * 2usize);
 
     let t = UNIT_POS_X as usize;
     // Same seed as the per-feature pass: `SplitEntry::default()` at rank 0, so
@@ -935,10 +935,10 @@ pub fn reduce_candidates_kernel(
 // they cannot be joined with `&&` across that boundary.
 #[allow(clippy::collapsible_if)]
 pub fn prefix_scan_kernel(
-    hist: &Array<i64>,
-    cut_ptrs: &Array<u32>,
-    node_hist_base: &Array<u32>,
-    out: &mut Array<i64>,
+    hist: &[i64],
+    cut_ptrs: &[u32],
+    node_hist_base: &[u32],
+    out: &mut [i64],
     node_bins: u32,
     n_features: u32,
     n_targets: u32,
@@ -948,15 +948,15 @@ pub fn prefix_scan_kernel(
 ) {
     let lane = ABSOLUTE_POS as u32;
     let live_lane = coop || lane < n_lanes;
-    let lane_ix = if live_lane { lane } else { 0u32.into() };
+    let lane_ix = if live_lane { lane } else { 0u32 };
     let lane_node = lane_ix / (n_features * n_targets);
     let lane_rest = lane_ix - lane_node * (n_features * n_targets);
     let node = if coop { CUBE_POS_X } else { lane_node };
     let fidx = if coop { CUBE_POS_Y } else { lane_rest / n_targets };
     let target = if coop { CUBE_POS_Z } else { lane_rest - (lane_rest / n_targets) * n_targets };
 
-    let mut s_scan = SharedMemory::<i64>::new(block * 2usize);
-    let mut s_carry = SharedMemory::<i64>::new(2usize);
+    let mut s_scan = Shared::<[i64]>::new_slice(block * 2usize);
+    let mut s_carry = Shared::<[i64]>::new_slice(2usize);
 
     let t = UNIT_POS_X as usize;
     let ibegin = cut_ptrs[fidx as usize];
@@ -991,8 +991,8 @@ pub fn prefix_scan_kernel(
             let i = tile.read() + UNIT_POS_X;
             let live = i < n_bins_feature;
             let cell = (base + ibegin + i) as usize;
-            s_scan[t * 2usize] = if live { hist[cell * 2usize] } else { 0i64.into() };
-            s_scan[t * 2usize + 1] = if live { hist[cell * 2usize + 1] } else { 0i64.into() };
+            s_scan[t * 2usize] = if live { hist[cell * 2usize] } else { 0i64 };
+            s_scan[t * 2usize + 1] = if live { hist[cell * 2usize + 1] } else { 0i64 };
             sync_cube();
 
             scan_tile(&mut s_scan, block);
@@ -1038,13 +1038,13 @@ pub fn prefix_scan_kernel(
 #[cube]
 #[allow(clippy::too_many_arguments)]
 fn consider_split_multi(
-    s_gain: &mut SharedMemory<f32>,
-    s_rank: &mut SharedMemory<u32>,
-    s_bin: &mut SharedMemory<u32>,
-    s_dir: &mut SharedMemory<u32>,
-    s_left: &mut SharedMemory<i64>,
-    prefix: &Array<i64>,
-    parent_sum: &Array<i64>,
+    s_gain: &mut Shared<[f32]>,
+    s_rank: &mut Shared<[u32]>,
+    s_bin: &mut Shared<[u32]>,
+    s_dir: &mut Shared<[u32]>,
+    s_left: &mut Shared<[i64]>,
+    prefix: &[i64],
+    parent_sum: &[i64],
     node: u32,
     node_base: u32,
     node_bins: u32,
@@ -1088,8 +1088,8 @@ fn consider_split_multi(
         // Bin `bin_local - 1`, or the bin itself when there is no predecessor;
         // the value is then discarded, so it only has to stay in bounds.
         let head = if bin_local == 0u32 { cell } else { cell - 1usize };
-        let head_g = if bin_local == 0u32 { 0i64.into() } else { prefix[head * 2usize] };
-        let head_h = if bin_local == 0u32 { 0i64.into() } else { prefix[head * 2usize + 1] };
+        let head_g = if bin_local == 0u32 { 0i64 } else { prefix[head * 2usize] };
+        let head_h = if bin_local == 0u32 { 0i64 } else { prefix[head * 2usize + 1] };
 
         // Forward, the accumulator is the left child. Backward, it is the right
         // one: the suffix sum `total - prefix[bin - 1]`, subtracted from the
@@ -1163,20 +1163,20 @@ fn consider_split_multi(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_feature_multi_kernel(
-    prefix: &Array<i64>,
-    cut_ptrs: &Array<u32>,
-    cut_values: &Array<f32>,
-    min_values: &Array<f32>,
-    node_hist_base: &Array<u32>,
-    parent_sum: &Array<i64>,
-    root_gain: &Array<f32>,
-    node_lower: &Array<f32>,
-    node_upper: &Array<f32>,
-    feature_mask: &Array<u32>,
-    out_loss_chg: &mut Array<f32>,
-    out_sindex: &mut Array<u32>,
-    out_split_value: &mut Array<f32>,
-    out_left: &mut Array<i64>,
+    prefix: &[i64],
+    cut_ptrs: &[u32],
+    cut_values: &[f32],
+    min_values: &[f32],
+    node_hist_base: &[u32],
+    parent_sum: &[i64],
+    root_gain: &[f32],
+    node_lower: &[f32],
+    node_upper: &[f32],
+    feature_mask: &[u32],
+    out_loss_chg: &mut [f32],
+    out_sindex: &mut [u32],
+    out_split_value: &mut [f32],
+    out_left: &mut [i64],
     to_float_grad: f64,
     to_float_hess: f64,
     lambda: f32,
@@ -1197,16 +1197,16 @@ pub fn evaluate_feature_multi_kernel(
     // with a dead unit folded onto candidate 0.
     let raw_cand = if coop { CUBE_POS_X * n_features + CUBE_POS_Y } else { ABSOLUTE_POS as u32 };
     let live_cand = coop || raw_cand < n_cands;
-    let cand_ix = if live_cand { raw_cand } else { 0u32.into() };
+    let cand_ix = if live_cand { raw_cand } else { 0u32 };
     let cand = cand_ix as usize;
     let node = if coop { CUBE_POS_X } else { cand_ix / n_features };
     let fidx = if coop { CUBE_POS_Y } else { cand_ix - node * n_features };
 
-    let mut s_gain = SharedMemory::<f32>::new(block);
-    let mut s_rank = SharedMemory::<u32>::new(block);
-    let mut s_bin = SharedMemory::<u32>::new(block);
-    let mut s_dir = SharedMemory::<u32>::new(block);
-    let mut s_left = SharedMemory::<i64>::new(block * 2usize);
+    let mut s_gain = Shared::<[f32]>::new_slice(block);
+    let mut s_rank = Shared::<[u32]>::new_slice(block);
+    let mut s_bin = Shared::<[u32]>::new_slice(block);
+    let mut s_dir = Shared::<[u32]>::new_slice(block);
+    let mut s_left = Shared::<[i64]>::new_slice(block * 2usize);
 
     let t = UNIT_POS_X as usize;
     s_gain[t] = 0.0f32;
@@ -1219,7 +1219,7 @@ pub fn evaluate_feature_multi_kernel(
     let masked = feature_mask[cand] == 0u32;
     let ibegin = cut_ptrs[fidx as usize];
     let iend = cut_ptrs[(fidx + 1u32) as usize];
-    let n_bins_feature = if masked { 0u32.into() } else { iend - ibegin };
+    let n_bins_feature = if masked { 0u32 } else { iend - ibegin };
     let node_base = node_hist_base[node as usize];
     let parent_gain = root_gain[node as usize];
     let lower = node_lower[node as usize];
@@ -1376,14 +1376,14 @@ pub fn evaluate_feature_multi_kernel(
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn multi_child_sums_kernel(
-    prefix: &Array<i64>,
-    cut_ptrs: &Array<u32>,
-    node_hist_base: &Array<u32>,
-    parent_sum: &Array<i64>,
-    node_fidx: &Array<u32>,
-    node_cond: &Array<i32>,
-    node_default_left: &Array<u32>,
-    out: &mut Array<i64>,
+    prefix: &[i64],
+    cut_ptrs: &[u32],
+    node_hist_base: &[u32],
+    parent_sum: &[i64],
+    node_fidx: &[u32],
+    node_cond: &[i32],
+    node_default_left: &[u32],
+    out: &mut [i64],
     n_targets: u32,
     node_bins: u32,
     n: u32,
@@ -1406,8 +1406,8 @@ pub fn multi_child_sums_kernel(
         // Clamped so both arms of the reads below stay in bounds; the value is
         // discarded when `below`.
         let at = (tbase + if below { ibegin } else { u32::cast_from(cond) }) as usize;
-        let pfx_g = if below { 0i64.into() } else { prefix[at * 2usize] };
-        let pfx_h = if below { 0i64.into() } else { prefix[at * 2usize + 1] };
+        let pfx_g = if below { 0i64 } else { prefix[at * 2usize] };
+        let pfx_h = if below { 0i64 } else { prefix[at * 2usize + 1] };
 
         let dl = node_default_left[node as usize] == 1u32;
         // `default_left` accumulates the bins *above* the threshold — the right
@@ -1524,8 +1524,8 @@ pub struct MultiScan {
 
 /// Device-resident split evaluator: uploads the cut layout once, then answers
 /// any number of node batches.
-pub struct SplitEvaluatorGpu<R: Runtime> {
-    client: ComputeClient<R>,
+pub struct SplitEvaluatorGpu {
+    client: Client,
     cut_ptrs: Handle,
     cut_values: Handle,
     min_values: Handle,
@@ -1555,10 +1555,10 @@ struct Scratch {
     best: Option<Handle>,
 }
 
-impl<R: Runtime> SplitEvaluatorGpu<R> {
+impl SplitEvaluatorGpu {
     /// `cut_ptrs` has `n_features + 1` entries; `cut_values` one per bin.
     pub fn new(
-        client: ComputeClient<R>,
+        client: Client,
         cut_ptrs: &[u32],
         cut_values: &[f32],
         min_values: &[f32],
@@ -1697,25 +1697,25 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            evaluate_feature_kernel::launch_unchecked::<R>(
+            evaluate_feature_kernel::launch_unchecked(
                 c,
                 eval_count,
                 eval_dim,
-                ArrayArg::from_raw_parts(hist.clone(), hist_bins * 2),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
-                ArrayArg::from_raw_parts(self.cut_values.clone(), self.n_bins),
-                ArrayArg::from_raw_parts(self.min_values.clone(), self.n_features),
+                BufferArg::from_raw_parts(hist.clone(), hist_bins * 2),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
+                BufferArg::from_raw_parts(self.cut_values.clone(), self.n_bins),
+                BufferArg::from_raw_parts(self.min_values.clone(), self.n_features),
                 tables.arg(t_base, n_nodes),
                 tables.arg(t_parent, n_nodes * 2),
                 tables.arg(t_gain, n_nodes),
                 tables.arg(t_lower, n_nodes),
                 tables.arg(t_upper, n_nodes),
                 tables.arg(t_mask, n_cand),
-                ArrayArg::from_raw_parts(self.monotone.clone(), self.n_features),
-                ArrayArg::from_raw_parts(cand_chg.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_sindex.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_value.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_left.clone(), n_cand * 2),
+                BufferArg::from_raw_parts(self.monotone.clone(), self.n_features),
+                BufferArg::from_raw_parts(cand_chg.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_sindex.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_value.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_left.clone(), n_cand * 2),
                 to_float_grad,
                 to_float_hess,
                 self.cfg.lambda,
@@ -1764,15 +1764,15 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            reduce_candidates_kernel::launch_unchecked::<R>(
+            reduce_candidates_kernel::launch_unchecked(
                 c,
                 count,
                 dim,
-                ArrayArg::from_raw_parts(cand_chg, n_cand),
-                ArrayArg::from_raw_parts(cand_sindex, n_cand),
-                ArrayArg::from_raw_parts(cand_value, n_cand),
-                ArrayArg::from_raw_parts(cand_left, n_cand * 2),
-                ArrayArg::from_raw_parts(best.clone(), n_nodes * SPLIT_WORDS),
+                BufferArg::from_raw_parts(cand_chg, n_cand),
+                BufferArg::from_raw_parts(cand_sindex, n_cand),
+                BufferArg::from_raw_parts(cand_value, n_cand),
+                BufferArg::from_raw_parts(cand_left, n_cand * 2),
+                BufferArg::from_raw_parts(best.clone(), n_nodes * SPLIT_WORDS),
                 self.n_features as u32,
                 n_nodes as u32,
                 coop,
@@ -1861,14 +1861,14 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            prefix_scan_kernel::launch_unchecked::<R>(
+            prefix_scan_kernel::launch_unchecked(
                 c,
                 scan_count,
                 scan_dim,
-                ArrayArg::from_raw_parts(hist.clone(), hist_bins * 2),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
+                BufferArg::from_raw_parts(hist.clone(), hist_bins * 2),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
                 tables.arg(t_base, n_nodes),
-                ArrayArg::from_raw_parts(prefix.clone(), hist_bins * 2),
+                BufferArg::from_raw_parts(prefix.clone(), hist_bins * 2),
                 node_bins as u32,
                 self.n_features as u32,
                 n_targets as u32,
@@ -1903,24 +1903,24 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            evaluate_feature_multi_kernel::launch_unchecked::<R>(
+            evaluate_feature_multi_kernel::launch_unchecked(
                 c,
                 eval_count,
                 eval_dim,
-                ArrayArg::from_raw_parts(prefix.clone(), hist_bins * 2),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
-                ArrayArg::from_raw_parts(self.cut_values.clone(), self.n_bins),
-                ArrayArg::from_raw_parts(self.min_values.clone(), self.n_features),
+                BufferArg::from_raw_parts(prefix.clone(), hist_bins * 2),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
+                BufferArg::from_raw_parts(self.cut_values.clone(), self.n_bins),
+                BufferArg::from_raw_parts(self.min_values.clone(), self.n_features),
                 tables.arg(t_base, n_nodes),
                 tables.arg(t_parent, n_nodes * n_targets * 2),
                 tables.arg(t_gain, n_nodes),
                 tables.arg(t_lower, n_nodes),
                 tables.arg(t_upper, n_nodes),
                 tables.arg(t_mask, n_cand),
-                ArrayArg::from_raw_parts(cand_chg.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_sindex.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_value.clone(), n_cand),
-                ArrayArg::from_raw_parts(cand_left.clone(), n_cand * 2),
+                BufferArg::from_raw_parts(cand_chg.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_sindex.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_value.clone(), n_cand),
+                BufferArg::from_raw_parts(cand_left.clone(), n_cand * 2),
                 to_float_grad,
                 to_float_hess,
                 self.cfg.lambda,
@@ -1984,18 +1984,18 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            multi_child_sums_kernel::launch_unchecked::<R>(
+            multi_child_sums_kernel::launch_unchecked(
                 c,
                 cube_count,
                 cube_dim,
-                ArrayArg::from_raw_parts(scan.prefix.clone(), scan.bins * 2),
-                ArrayArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
-                ArrayArg::from_raw_parts(base_d, n_nodes),
-                ArrayArg::from_raw_parts(parent_d, n * 2),
-                ArrayArg::from_raw_parts(fidx_d, n_nodes),
-                ArrayArg::from_raw_parts(cond_d, n_nodes),
-                ArrayArg::from_raw_parts(dl_d, n_nodes),
-                ArrayArg::from_raw_parts(out.clone(), n * 4),
+                BufferArg::from_raw_parts(scan.prefix.clone(), scan.bins * 2),
+                BufferArg::from_raw_parts(self.cut_ptrs.clone(), self.n_features + 1),
+                BufferArg::from_raw_parts(base_d, n_nodes),
+                BufferArg::from_raw_parts(parent_d, n * 2),
+                BufferArg::from_raw_parts(fidx_d, n_nodes),
+                BufferArg::from_raw_parts(cond_d, n_nodes),
+                BufferArg::from_raw_parts(dl_d, n_nodes),
+                BufferArg::from_raw_parts(out.clone(), n * 4),
                 n_targets as u32,
                 node_bins as u32,
                 n as u32,
@@ -2015,7 +2015,7 @@ impl<R: Runtime> SplitEvaluatorGpu<R> {
     }
 }
 
-fn read_vec<R: Runtime, T: bytemuck::Pod>(client: &ComputeClient<R>, handle: Handle) -> Vec<T> {
+fn read_vec<T: bytemuck::Pod>(client: &Client, handle: Handle) -> Vec<T> {
     let bytes = client.read_one_unchecked(handle);
     bytemuck::cast_slice(&bytes).to_vec()
 }

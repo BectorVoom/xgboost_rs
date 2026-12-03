@@ -3,18 +3,18 @@
 //!
 //! GPU histograms must match the sequential CPU sums *exactly* (i64 equality).
 
-use xgboost_rs::gpu::DefaultRuntime as R;
 use xgboost_rs::gpu::ellpack::{DeviceEllpack, EllpackLayout, natural_bits};
 use xgboost_rs::gpu::histogram::{
     HistogramBuilder, supports_atomic_add_u32, supports_native_i64_atomics,
 };
 use xgboost_rs::gpu::quantiser::{GradientQuantiser, quantise};
 use xgboost_rs::gpu::{GradientPair, GradientPairInt64};
+use cubecl::prelude::Client;
 use xgboost_rs::reference::{cpu_histogram, random_gpairs, random_matrix};
 
 /// A client on whichever backend this build resolved to: CUDA, wgpu/Vulkan
 /// or the CubeCL CPU runtime. The kernels under test are the same either way.
-fn client() -> cubecl::prelude::ComputeClient<R> {
+fn client() -> Client {
     xgboost_rs::gpu::default_client(0)
 }
 
@@ -36,7 +36,7 @@ fn quantise_matches_host_reference() {
     let gpairs = random_gpairs(4096, 7);
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
 
-    let device = quantise::<R>(&client, &gpairs, &quantiser);
+    let device = quantise(&client, &gpairs, &quantiser);
     let host: Vec<GradientPairInt64> =
         gpairs.iter().map(|g| quantiser.to_fixed_point(*g)).collect();
 
@@ -54,7 +54,7 @@ fn quantise_preserves_positive_curvature() {
     gpairs[3].hess = 1e-30;
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
 
-    let device = quantise::<R>(&client, &gpairs, &quantiser);
+    let device = quantise(&client, &gpairs, &quantiser);
     assert!(device[3].hess >= 1);
 }
 
@@ -102,7 +102,7 @@ fn run_histogram_case(layout: EllpackLayout, sparsity: f32, force_global: bool) 
     let matrix = random_matrix(n_rows, n_features, bins, sparsity, layout, 42);
     let gpairs = random_gpairs(n_rows, 13);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
 
     // A node containing every third row, as row partitioning would produce.
     let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
@@ -164,7 +164,7 @@ fn histogram_many_feature_groups() {
     let matrix = random_matrix(n_rows, n_features, bins, 0.0, EllpackLayout::Dense, 3);
     let gpairs = random_gpairs(n_rows, 17);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).collect();
 
     let engine = HistogramBuilder::new(&client).shmem_bytes(1024).build(&matrix).unwrap();
@@ -188,7 +188,7 @@ fn histogram_carry_propagation() {
         .map(|g| GradientPair { grad: -g.grad.abs(), hess: g.hess })
         .collect();
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).collect();
 
     let engine = HistogramBuilder::new(&client).build(&matrix).unwrap();
@@ -219,7 +219,7 @@ fn histogram_reads_every_packed_width() {
         assert!(natural_bits(&matrix) <= bits, "{layout:?} needs {} bits", natural_bits(&matrix));
         let gpairs = random_gpairs(n_rows, 35);
         let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-        let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+        let quantised = quantise(&client, &gpairs, &quantiser);
         let ridx: Vec<u32> = (0..n_rows as u32).filter(|r| r % 5 != 1).collect();
 
         let ell = DeviceEllpack::upload_with_bits(&client, &matrix, bits);
@@ -243,7 +243,7 @@ fn histogram_many_row_chunks() {
     let matrix = random_matrix(n_rows, n_features, bins, 0.0, EllpackLayout::Dense, 21);
     let gpairs = random_gpairs(n_rows, 19);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).filter(|r| r % 7 != 0).collect();
 
     let engine = HistogramBuilder::new(&client).build(&matrix).unwrap();
@@ -260,7 +260,7 @@ fn subtraction_trick() {
     let matrix = random_matrix(n_rows, 4, 16, 0.0, EllpackLayout::Dense, 9);
     let gpairs = random_gpairs(n_rows, 29);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
 
     let all: Vec<u32> = (0..n_rows as u32).collect();
     let (left, right): (Vec<u32>, Vec<u32>) = all.iter().partition(|r| *r % 3 == 0);
@@ -287,7 +287,7 @@ fn histogram_sparse_forces_global_when_bins_exceed_shmem() {
     let matrix = random_matrix(n_rows, n_features, bins, 0.5, EllpackLayout::Sparse, 42);
     let gpairs = random_gpairs(n_rows, 13);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
 
     let built = HistogramBuilder::new(&client).shmem_bytes(4096).build(&matrix);
@@ -321,7 +321,7 @@ fn histogram_sparse_single_shared_group() {
     let matrix = random_matrix(n_rows, n_features, bins, 0.5, EllpackLayout::Sparse, 7);
     let gpairs = random_gpairs(n_rows, 13);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).collect();
 
     let engine = HistogramBuilder::new(&client).build(&matrix).unwrap();
@@ -346,7 +346,7 @@ fn histogram_native_i64_atomics() {
     let matrix = random_matrix(n_rows, n_features, bins, 0.5, EllpackLayout::Sparse, 42);
     let gpairs = random_gpairs(n_rows, 13);
     let quantiser = GradientQuantiser::new(&gpairs, n_rows as u64);
-    let quantised = quantise::<R>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..n_rows as u32).step_by(3).collect();
     let cpu = cpu_histogram(&matrix, &quantised, &ridx);
 
@@ -497,7 +497,7 @@ fn device_sketch_matches_the_exact_cuts() {
     }
 }
 
-fn device_sketch_case(client: &cubecl::prelude::ComputeClient<R>, n_rows: usize, n_cols: usize) {
+fn device_sketch_case(client: &Client, n_rows: usize, n_cols: usize) {
     use xgboost_rs::DMatrix;
     use xgboost_rs::data::cuts::exact_cuts_from_sorted;
     use xgboost_rs::gpu::sketch::{DeviceValues, applies, device_cuts};

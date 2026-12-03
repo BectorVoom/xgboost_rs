@@ -45,10 +45,10 @@ const DIM: u32 = 256;
 #[cube(launch)]
 #[allow(clippy::too_many_arguments)]
 pub fn column_sums_kernel(
-    row_idx: &Array<u32>,
-    values: &Array<f32>,
-    gpair: &Array<f32>,
-    out: &mut Array<f64>,
+    row_idx: &[u32],
+    values: &[f32],
+    gpair: &[f32],
+    out: &mut [f64],
     begin: u32,
     len: u32,
     group: u32,
@@ -83,8 +83,8 @@ pub fn column_sums_kernel(
 /// The same fold over every row, which is the intercept's "column".
 #[cube(launch)]
 pub fn bias_sums_kernel(
-    gpair: &Array<f32>,
-    out: &mut Array<f64>,
+    gpair: &[f32],
+    out: &mut [f64],
     n_rows: u32,
     group: u32,
     n_groups: u32,
@@ -133,10 +133,10 @@ pub fn bias_sums_kernel(
 #[cube(launch)]
 #[allow(clippy::too_many_arguments)]
 pub fn update_residual_kernel(
-    row_idx: &Array<u32>,
-    values: &Array<f32>,
-    gpair: &mut Array<f32>,
-    scratch: &mut Array<f32>,
+    row_idx: &[u32],
+    values: &[f32],
+    gpair: &mut [f32],
+    scratch: &mut [f32],
     begin: u32,
     len: u32,
     group: u32,
@@ -160,8 +160,8 @@ pub fn update_residual_kernel(
 /// The same correction for the intercept, which every row sees.
 #[cube(launch)]
 pub fn update_bias_residual_kernel(
-    gpair: &mut Array<f32>,
-    scratch: &mut Array<f32>,
+    gpair: &mut [f32],
+    scratch: &mut [f32],
     n_rows: u32,
     group: u32,
     n_groups: u32,
@@ -187,8 +187,8 @@ pub fn update_bias_residual_kernel(
 /// `probe_f32_rounding` re-runs it in one second against whatever is installed.
 #[cube(launch)]
 pub fn probe_kernel(
-    out: &mut Array<f32>,
-    scratch: &mut Array<f32>,
+    out: &mut [f32],
+    scratch: &mut [f32],
     h: f32,
     v: f32,
     dw: f32,
@@ -235,8 +235,8 @@ struct DevicePage {
 
 /// The transposed matrix and the round's residual gradients, both resident on
 /// the device for the length of a fit.
-pub struct GpuLinear<R: Runtime> {
-    client: ComputeClient<R>,
+pub struct GpuLinear {
+    client: Client,
     pages: Vec<DevicePage>,
     /// Interleaved `[grad, hess]` per `(row, group)`, mirroring the host
     /// buffer's layout so a readback is a straight reinterpret.
@@ -250,9 +250,9 @@ pub struct GpuLinear<R: Runtime> {
     n_groups: usize,
 }
 
-impl<R: Runtime> GpuLinear<R> {
+impl GpuLinear {
     /// Upload the transpose. Done once per fit: the matrix does not change.
-    pub fn new(client: ComputeClient<R>, pages: &CscPages, n_rows: usize, n_groups: usize) -> Self {
+    pub fn new(client: Client, pages: &CscPages, n_rows: usize, n_groups: usize) -> Self {
         let upload = |page: &CscPage| -> DevicePage {
             let (col_ptr, row_idx, values) = page.raw();
             // An empty column set still has to bind an array.
@@ -319,14 +319,14 @@ impl<R: Runtime> GpuLinear<R> {
         let n_blocks = (len as u32).div_ceil(LIN_BLOCK) as usize;
         let out = self.client.empty(2 * n_blocks * size_of::<f64>());
 
-        column_sums_kernel::launch::<R>(
+        column_sums_kernel::launch(
             &self.client,
             CubeCount::Static((n_blocks as u32).div_ceil(DIM).max(1), 1, 1),
             CubeDim::new_1d(DIM),
-            unsafe { ArrayArg::from_raw_parts(p.row_idx.clone(), p.nnz) },
-            unsafe { ArrayArg::from_raw_parts(p.values.clone(), p.nnz) },
-            unsafe { ArrayArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
-            unsafe { ArrayArg::from_raw_parts(out.clone(), 2 * n_blocks) },
+            unsafe { BufferArg::from_raw_parts(p.row_idx.clone(), p.nnz) },
+            unsafe { BufferArg::from_raw_parts(p.values.clone(), p.nnz) },
+            unsafe { BufferArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
+            unsafe { BufferArg::from_raw_parts(out.clone(), 2 * n_blocks) },
             begin as u32,
             len as u32,
             group as u32,
@@ -344,12 +344,12 @@ impl<R: Runtime> GpuLinear<R> {
         let n_blocks = (self.n_rows as u32).div_ceil(LIN_BLOCK) as usize;
         let out = self.client.empty(2 * n_blocks * size_of::<f64>());
 
-        bias_sums_kernel::launch::<R>(
+        bias_sums_kernel::launch(
             &self.client,
             CubeCount::Static((n_blocks as u32).div_ceil(DIM).max(1), 1, 1),
             CubeDim::new_1d(DIM),
-            unsafe { ArrayArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
-            unsafe { ArrayArg::from_raw_parts(out.clone(), 2 * n_blocks) },
+            unsafe { BufferArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
+            unsafe { BufferArg::from_raw_parts(out.clone(), 2 * n_blocks) },
             self.n_rows as u32,
             group as u32,
             self.n_groups as u32,
@@ -369,14 +369,14 @@ impl<R: Runtime> GpuLinear<R> {
         if len == 0 {
             return;
         }
-        update_residual_kernel::launch::<R>(
+        update_residual_kernel::launch(
             &self.client,
             CubeCount::Static((len as u32).div_ceil(DIM).max(1), 1, 1),
             CubeDim::new_1d(DIM),
-            unsafe { ArrayArg::from_raw_parts(p.row_idx.clone(), p.nnz) },
-            unsafe { ArrayArg::from_raw_parts(p.values.clone(), p.nnz) },
-            unsafe { ArrayArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
-            unsafe { ArrayArg::from_raw_parts(self.scratch.clone(), len) },
+            unsafe { BufferArg::from_raw_parts(p.row_idx.clone(), p.nnz) },
+            unsafe { BufferArg::from_raw_parts(p.values.clone(), p.nnz) },
+            unsafe { BufferArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
+            unsafe { BufferArg::from_raw_parts(self.scratch.clone(), len) },
             begin as u32,
             len as u32,
             group as u32,
@@ -390,12 +390,12 @@ impl<R: Runtime> GpuLinear<R> {
         if dbias == 0.0 || self.n_rows == 0 {
             return;
         }
-        update_bias_residual_kernel::launch::<R>(
+        update_bias_residual_kernel::launch(
             &self.client,
             CubeCount::Static((self.n_rows as u32).div_ceil(DIM).max(1), 1, 1),
             CubeDim::new_1d(DIM),
-            unsafe { ArrayArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
-            unsafe { ArrayArg::from_raw_parts(self.scratch.clone(), self.n_rows) },
+            unsafe { BufferArg::from_raw_parts(self.gpair.clone(), 2 * self.n_pairs) },
+            unsafe { BufferArg::from_raw_parts(self.scratch.clone(), self.n_rows) },
             self.n_rows as u32,
             group as u32,
             self.n_groups as u32,
@@ -406,8 +406,8 @@ impl<R: Runtime> GpuLinear<R> {
 
 /// Add the per-block totals in block order, which is what makes this equal to
 /// the CPU's `reduce_blocks` rather than merely close to it.
-fn fold_blocks<R: Runtime>(
-    client: &ComputeClient<R>,
+fn fold_blocks(
+    client: &Client,
     out: Handle,
     n_blocks: usize,
 ) -> (f64, f64) {

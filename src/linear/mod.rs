@@ -105,7 +105,7 @@ pub struct GBLinear {
     /// The transpose and the residual gradients, resident on the device.
     /// `Some` only for a `device=cuda` fit with the `coord_descent` updater.
     #[cfg(feature = "gpu")]
-    gpu: Option<crate::gpu::linear::GpuLinear<crate::gpu::DefaultRuntime>>,
+    gpu: Option<crate::gpu::linear::GpuLinear>,
 }
 
 impl GBLinear {

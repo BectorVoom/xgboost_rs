@@ -273,7 +273,7 @@ pub struct GBTree {
     /// Built once per fit: it owns the device-resident ELLPACK, which is by
     /// far the most expensive thing a GPU fit uploads.
     #[cfg(feature = "gpu")]
-    gpu_grower: Option<crate::gpu::grower::GpuHistGrower<crate::gpu::DefaultRuntime>>,
+    gpu_grower: Option<crate::gpu::grower::GpuHistGrower>,
     /// Value-sorted column view, which only the `exact` grower needs.
     sorted: Option<CscPage>,
     /// Scratch for one group's gradients, and for the sampled copy of them.
@@ -1136,7 +1136,7 @@ enum Grower<'a> {
     /// caller takes it out of the model and puts it back.
     #[cfg(feature = "gpu")]
     Gpu(
-        Box<crate::gpu::grower::GpuHistGrower<crate::gpu::DefaultRuntime>>,
+        Box<crate::gpu::grower::GpuHistGrower>,
         Option<crate::gpu::grower::GrownTree>,
     ),
 }

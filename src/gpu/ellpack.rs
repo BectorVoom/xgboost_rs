@@ -89,7 +89,7 @@ pub fn natural_bits(matrix: &EllpackMatrix) -> u32 {
 /// per build at 8 bits, and 53 ms against 25 ms on the two-word path — so a
 /// plane-less runtime keeps whole words, which [`load_bin`] reads with no
 /// arithmetic at all.
-pub fn device_bits<R: Runtime>(client: &ComputeClient<R>, matrix: &EllpackMatrix) -> u32 {
+pub fn device_bits(client: &Client, matrix: &EllpackMatrix) -> u32 {
     if super::launch::has_planes(client) { natural_bits(matrix) } else { 32 }
 }
 
@@ -101,7 +101,7 @@ pub fn device_bits<R: Runtime>(client: &ComputeClient<R>, matrix: &EllpackMatrix
 /// case — 256-bin data with a missing sentinel). The buffer's padding word is
 /// what makes the second read of the last entry sound.
 #[cube]
-pub fn load_bin(words: &Array<u32>, entry: u32, #[comptime] bits: u32) -> u32 {
+pub fn load_bin(words: &[u32], entry: u32, #[comptime] bits: u32) -> u32 {
     // Comptime values become runtime constants where they meet runtime
     // operands.
     let mask = comptime![if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 }].runtime();
@@ -241,15 +241,15 @@ pub struct DeviceEllpack {
 impl DeviceEllpack {
     /// Upload `matrix` to the device, packed at the width [`device_bits`]
     /// chooses for this runtime.
-    pub fn upload<R: Runtime>(client: &ComputeClient<R>, matrix: &EllpackMatrix) -> Self {
+    pub fn upload(client: &Client, matrix: &EllpackMatrix) -> Self {
         Self::upload_with_bits(client, matrix, device_bits(client, matrix))
     }
 
     /// [`upload`](Self::upload) at an explicit width, which must hold every
     /// entry ([`natural_bits`] or wider). This is how the tests run the
     /// packed read paths on a runtime that would not choose them.
-    pub fn upload_with_bits<R: Runtime>(
-        client: &ComputeClient<R>,
+    pub fn upload_with_bits(
+        client: &Client,
         matrix: &EllpackMatrix,
         bits: u32,
     ) -> Self {
@@ -381,9 +381,9 @@ mod tests {
 /// value into bin zero.
 #[cube]
 fn cell_bits(
-    row_ptr: &Array<u32>,
-    index: &Array<u32>,
-    value: &Array<f32>,
+    row_ptr: &[u32],
+    index: &[u32],
+    value: &[f32],
     r: u32,
     f: u32,
     row_stride: u32,
@@ -412,10 +412,10 @@ fn cell_bits(
             if index[i as usize] == f {
                 u32::reinterpret(value[i as usize])
             } else {
-                0xFFFF_FFFFu32.into()
+                0xFFFF_FFFFu32
             }
         } else {
-            0xFFFF_FFFFu32.into()
+            0xFFFF_FFFFu32
         }
     }
 }
@@ -430,7 +430,7 @@ pub fn is_nan_bits(bits: u32) -> bool {
 /// `HistogramCuts::search_bin`, feature-local: the first cut of `f` strictly
 /// above `v`, and the last bin for a value above every cut.
 #[cube]
-fn local_bin(cut_ptrs: &Array<u32>, cut_values: &Array<f32>, f: u32, v: f32) -> u32 {
+fn local_bin(cut_ptrs: &[u32], cut_values: &[f32], f: u32, v: f32) -> u32 {
     let beg = cut_ptrs[f as usize];
     let end = cut_ptrs[(f + 1u32) as usize];
     let base = RuntimeCell::<u32>::new(0u32);
@@ -460,12 +460,12 @@ fn local_bin(cut_ptrs: &Array<u32>, cut_values: &Array<f32>, f: u32, v: f32) -> 
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn bin_pack_kernel(
-    row_ptr: &Array<u32>,
-    index: &Array<u32>,
-    value: &Array<f32>,
-    cut_ptrs: &Array<u32>,
-    cut_values: &Array<f32>,
-    out: &mut Array<u32>,
+    row_ptr: &[u32],
+    index: &[u32],
+    value: &[f32],
+    cut_ptrs: &[u32],
+    cut_values: &[f32],
+    out: &mut [u32],
     n_cells: u32,
     n_chunks: u32,
     row_stride: u32,
@@ -493,7 +493,7 @@ pub fn bin_pack_kernel(
                     local_bin(cut_ptrs, cut_values, f, f32::reinterpret(bits))
                 }
             } else {
-                0u32.into()
+                0u32
             };
             let bit = u64::cast_from(i.read()) * width;
             let off = bit - u64::cast_from(w.read()) * 32u64;
@@ -520,8 +520,8 @@ pub fn bin_pack_kernel(
 /// decomposed by — which keeps the rows it touches within the cache.
 #[cube(launch_unchecked)]
 pub fn transpose_packed_kernel(
-    gidx: &Array<u32>,
-    out: &mut Array<u32>,
+    gidx: &[u32],
+    out: &mut [u32],
     n_cells: u32,
     n_chunks: u32,
     n_rows: u32,
@@ -545,7 +545,7 @@ pub fn transpose_packed_kernel(
                 let r = c - f * n_rows;
                 load_bin(gidx, r * row_stride + f, bits)
             } else {
-                0u32.into()
+                0u32
             };
             let bit = u64::cast_from(i.read()) * width;
             let off = bit - u64::cast_from(w.read()) * 32u64;
@@ -615,8 +615,8 @@ impl DeviceEllpack {
     /// Categorical features are left to the host route by the caller: their
     /// bin is a category-code check, not a cut search. So is the CPU runtime,
     /// whose cores are the host's anyway.
-    pub fn bin_on_device<R: Runtime>(
-        client: &ComputeClient<R>,
+    pub fn bin_on_device(
+        client: &Client,
         values: &super::sketch::DeviceValues,
         cuts: &HistogramCuts,
     ) -> (Self, EllpackShape) {
@@ -658,16 +658,16 @@ impl DeviceEllpack {
             // against `n_cells`; a chunk writes exactly `bits` words inside
             // the `n_chunks * bits` the buffer holds.
             unsafe {
-                bin_pack_kernel::launch_unchecked::<R>(
+                bin_pack_kernel::launch_unchecked(
                     client,
                     count,
                     dim,
-                    ArrayArg::from_raw_parts(values.row_ptr.clone(), values.row_ptr_len),
-                    ArrayArg::from_raw_parts(values.index.clone(), values.index_len),
-                    ArrayArg::from_raw_parts(values.value.clone(), values.n_entries.max(1)),
-                    ArrayArg::from_raw_parts(d_cut_ptrs.clone(), cuts.cut_ptrs.len()),
-                    ArrayArg::from_raw_parts(d_cut_values.clone(), cuts.cut_values.len()),
-                    ArrayArg::from_raw_parts(out.clone(), packed_len),
+                    BufferArg::from_raw_parts(values.row_ptr.clone(), values.row_ptr_len),
+                    BufferArg::from_raw_parts(values.index.clone(), values.index_len),
+                    BufferArg::from_raw_parts(values.value.clone(), values.n_entries.max(1)),
+                    BufferArg::from_raw_parts(d_cut_ptrs.clone(), cuts.cut_ptrs.len()),
+                    BufferArg::from_raw_parts(d_cut_values.clone(), cuts.cut_values.len()),
+                    BufferArg::from_raw_parts(out.clone(), packed_len),
                     n_cells as u32,
                     n_chunks as u32,
                                         n_features as u32,
@@ -688,12 +688,12 @@ impl DeviceEllpack {
             // `n_chunks`, cells against `n_cells`, and every row-major entry
             // read is below `n_cells` (its two-word read has the pad).
             unsafe {
-                transpose_packed_kernel::launch_unchecked::<R>(
+                transpose_packed_kernel::launch_unchecked(
                     client,
                     count,
                     dim,
-                    ArrayArg::from_raw_parts(packed.clone(), packed_len),
-                    ArrayArg::from_raw_parts(packed_t.clone(), packed_len),
+                    BufferArg::from_raw_parts(packed.clone(), packed_len),
+                    BufferArg::from_raw_parts(packed_t.clone(), packed_len),
                     n_cells as u32,
                     n_chunks as u32,
                     n_rows as u32,

@@ -27,8 +27,8 @@ use cubecl::server::Handle;
 /// time a size is seen, and for the 100 MB value matrix that was 460 ms on
 /// the same VM — more than the pageable copy it would have saved. Above
 /// [`PINNED_LIMIT`] the buffer goes up pageable.
-pub fn upload_vec<R: Runtime, T: bytemuck::NoUninit + Send + Sync>(
-    client: &ComputeClient<R>,
+pub fn upload_vec<T: bytemuck::NoUninit + Send + Sync>(
+    client: &Client,
     data: Vec<T>,
 ) -> Handle {
     #[cfg(feature = "cuda")]
@@ -63,10 +63,8 @@ pub fn upload_vec<R: Runtime, T: bytemuck::NoUninit + Send + Sync>(
 #[cfg(feature = "cuda")]
 pub(crate) mod cuda_direct {
     //! See [`super::upload_vec`].
-    use std::any::Any;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use cubecl::cuda::CudaRuntime;
     use cubecl::prelude::*;
     use cubecl::server::Handle;
 
@@ -105,9 +103,9 @@ pub(crate) mod cuda_direct {
 
     /// Whether `client` is the CUDA runtime and the direct route is open —
     /// the size decision is the caller's.
-    pub fn applies<R: Runtime>(client: &ComputeClient<R>, _bytes: usize) -> bool {
+    pub fn applies(client: &Client, _bytes: usize) -> bool {
         !FAILED.load(Ordering::Relaxed)
-            && (client as &dyn Any).downcast_ref::<ComputeClient<CudaRuntime>>().is_some()
+            && client.name() == "cuda"
     }
 
     /// The device's primary context, retained: the driver builds it on the
@@ -121,16 +119,22 @@ pub(crate) mod cuda_direct {
         unsafe { primary_ctx::retain(dev) }.map(|_| ())
     }
 
-    pub fn upload<R: Runtime>(client: &ComputeClient<R>, bytes: &[u8]) -> Option<Handle> {
+    pub fn upload(client: &Client, bytes: &[u8]) -> Option<Handle> {
         if FAILED.load(Ordering::Relaxed)
             || bytes.len() < DIRECT_LIMIT
             || std::env::var_os("XGB_NO_DIRECT_UPLOAD").is_some()
         {
             return None;
         }
-        let client = (client as &dyn Any).downcast_ref::<ComputeClient<CudaRuntime>>()?;
+        if client.name() != "cuda" {
+            return None;
+        }
         let handle = client.empty(bytes.len().max(1));
-        let resource = client.get_resource(handle.clone()).ok()?;
+        // CubeCL 0.11 erased the runtime from `Client`; reaching the CUDA
+        // allocation goes through the server type. `Runtime` is only
+        // re-exported under `__private` (the launch macros use it).
+        type CudaServer = <cubecl::cuda::CudaRuntime as cubecl::__private::Runtime>::Server;
+        let resource = client.get_resource::<CudaServer>(handle.clone()).ok()?;
         // Drains the queue: the pool may have handed out memory a queued
         // kernel still reads.
         if cubecl::future::block_on(client.sync()).is_err() {
@@ -170,8 +174,8 @@ pub const PINNED_LIMIT: usize = 16 << 20;
 /// [`upload_vec`] from a borrowed slice: the direct route needs no owned
 /// buffer, so the caller's is copied to the device as it is, and only the
 /// runtime's route pays for a copy of it.
-pub fn upload_slice<R: Runtime, T: bytemuck::NoUninit + bytemuck::AnyBitPattern + Send + Sync>(
-    client: &ComputeClient<R>,
+pub fn upload_slice<T: bytemuck::NoUninit + bytemuck::AnyBitPattern + Send + Sync>(
+    client: &Client,
     data: &[T],
 ) -> Handle {
     #[cfg(feature = "cuda")]
@@ -216,7 +220,7 @@ impl TableBuilder {
     }
 
     /// Upload as one buffer.
-    pub fn upload<R: Runtime>(self, client: &ComputeClient<R>) -> Tables {
+    pub fn upload(self, client: &Client) -> Tables {
         let ranges = self.ranges;
         let total = self.bytes.len();
         let handle = upload_vec(client, self.bytes);
@@ -236,9 +240,9 @@ impl Tables {
     ///
     /// # Safety
     ///
-    /// As `ArrayArg::from_raw_parts`: `len` is what the kernel bounds its
+    /// As `BufferArg::from_raw_parts`: `len` is what the kernel bounds its
     /// accesses by, so it must not exceed the elements pushed for table `i`.
-    pub unsafe fn arg<R: Runtime>(&self, i: usize, len: usize) -> ArrayArg<R> {
+    pub unsafe fn arg(&self, i: usize, len: usize) -> BufferArg {
         let (start, end) = self.ranges[i];
         // `offset_end` trims from the end of the buffer, not an absolute end.
         let handle = self
@@ -247,6 +251,6 @@ impl Tables {
             .offset_start(start as u64)
             .offset_end((self.total - end) as u64);
         // SAFETY: the caller's contract, restated above.
-        unsafe { ArrayArg::from_raw_parts(handle, len) }
+        unsafe { BufferArg::from_raw_parts(handle, len) }
     }
 }

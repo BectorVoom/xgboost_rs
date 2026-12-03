@@ -4,7 +4,7 @@ use xgboost_rs::gpu::GradientPair;
 use xgboost_rs::gpu::ellpack::{EllpackLayout, EllpackMatrix};
 use xgboost_rs::gpu::histogram::HistogramBuilder;
 use xgboost_rs::gpu::quantiser::{GradientQuantiser, quantise};
-use xgboost_rs::gpu::{BACKEND, DefaultRuntime, default_client};
+use xgboost_rs::gpu::{BACKEND, default_client};
 
 fn main() -> anyhow::Result<()> {
     let client = default_client(0);
@@ -25,7 +25,7 @@ fn main() -> anyhow::Result<()> {
         .collect();
 
     let quantiser = GradientQuantiser::new(&gpairs, gpairs.len() as u64);
-    let quantised = quantise::<DefaultRuntime>(&client, &gpairs, &quantiser);
+    let quantised = quantise(&client, &gpairs, &quantiser);
     let ridx: Vec<u32> = (0..6).collect();
 
     let engine = HistogramBuilder::new(&client)

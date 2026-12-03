@@ -99,7 +99,7 @@ pub const SERIAL_TILE_ROWS: u32 = 4096;
 /// [`build_ellpack`]: super::ellpack::build_ellpack
 /// [`EllpackMatrix`]: super::ellpack::EllpackMatrix
 /// [`EllpackLayout::Sparse`]: super::ellpack::EllpackLayout::Sparse
-pub fn supports_sparse_layout<R: Runtime>(client: &ComputeClient<R>) -> bool {
+pub fn supports_sparse_layout(client: &Client) -> bool {
     launch::has_planes(client)
 }
 
@@ -120,9 +120,9 @@ pub fn supports_sparse_layout<R: Runtime>(client: &ComputeClient<R>) -> bool {
 #[cube]
 #[allow(clippy::too_many_arguments)]
 fn goes_left(
-    gidx: &Array<u32>,
-    gidx_t: &Array<u32>,
-    cat_bits: &Array<u32>,
+    gidx: &[u32],
+    gidx_t: &[u32],
+    cat_bits: &[u32],
     row: u32,
     fidx: u32,
     fbegin: u32,
@@ -181,12 +181,12 @@ fn goes_left(
 
 /// Inclusive block scan of `s_flag`, leaving the tile total in the last slot.
 #[cube]
-fn scan_flags(s_flag: &mut SharedMemory<u32>, #[comptime] block: usize) {
+fn scan_flags(s_flag: &mut Shared<[u32]>, #[comptime] block: usize) {
     let t = UNIT_POS_X as usize;
     let off = RuntimeCell::<u32>::new(1u32);
     while off.read() < block as u32 {
         let d = off.read();
-        let add = if UNIT_POS_X >= d { s_flag[t - d as usize] } else { 0u32.into() };
+        let add = if UNIT_POS_X >= d { s_flag[t - d as usize] } else { 0u32 };
         sync_cube();
         if UNIT_POS_X >= d {
             s_flag[t] += add;
@@ -219,7 +219,7 @@ fn tile_index(#[comptime] coop: bool) -> u32 {
 /// shapes `coop` selects between.
 /// `buf[i] = i`: the row index every tree starts from.
 #[cube(launch_unchecked)]
-pub fn iota_kernel(buf: &mut Array<u32>, n: u32) {
+pub fn iota_kernel(buf: &mut [u32], n: u32) {
     let i = ABSOLUTE_POS as u32;
     if i < n {
         buf[i as usize] = i;
@@ -229,20 +229,20 @@ pub fn iota_kernel(buf: &mut Array<u32>, n: u32) {
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn count_tile_kernel(
-    ridx: &Array<u32>,
-    gidx: &Array<u32>,
-    gidx_t: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    cat_bits: &Array<u32>,
-    tile_seg: &Array<u32>,
-    tile_off: &Array<u32>,
-    seg_begin: &Array<u32>,
-    seg_len: &Array<u32>,
-    seg_fidx: &Array<u32>,
-    seg_cond: &Array<i64>,
-    seg_flags: &Array<u32>,
-    seg_cat_base: &Array<u32>,
-    tile_left: &mut Array<u32>,
+    ridx: &[u32],
+    gidx: &[u32],
+    gidx_t: &[u32],
+    cut_ptrs: &[u32],
+    cat_bits: &[u32],
+    tile_seg: &[u32],
+    tile_off: &[u32],
+    seg_begin: &[u32],
+    seg_len: &[u32],
+    seg_fidx: &[u32],
+    seg_cond: &[i64],
+    seg_flags: &[u32],
+    seg_cat_base: &[u32],
+    tile_left: &mut [u32],
     row_stride: u32,
     n_rows: u32,
     base_rowid: u32,
@@ -271,7 +271,7 @@ pub fn count_tile_kernel(
 
         if coop {
             let off = toff + UNIT_POS_X;
-            let mut s_flag = SharedMemory::<u32>::new(block);
+            let mut s_flag = Shared::<[u32]>::new_slice(block);
             let t = UNIT_POS_X as usize;
 
             let live = off < len;
@@ -297,7 +297,7 @@ pub fn count_tile_kernel(
                     bits,
                 )
             } else {
-                false.into()
+                false
             };
             s_flag[t] = u32::cast_from(left);
             sync_cube();
@@ -377,23 +377,23 @@ fn scatter_slot(left: bool, begin: u32, base: u32, seg_left: u32, off: u32, rank
 #[cube(launch_unchecked)]
 #[allow(clippy::too_many_arguments)]
 pub fn scatter_tile_kernel(
-    ridx: &Array<u32>,
-    out: &mut Array<u32>,
-    gidx: &Array<u32>,
-    gidx_t: &Array<u32>,
-    cut_ptrs: &Array<u32>,
-    cat_bits: &Array<u32>,
-    tile_seg: &Array<u32>,
-    tile_off: &Array<u32>,
-    tile_left: &Array<u32>,
-    seg_begin: &Array<u32>,
-    seg_len: &Array<u32>,
-    seg_fidx: &Array<u32>,
-    seg_cond: &Array<i64>,
-    seg_flags: &Array<u32>,
-    seg_cat_base: &Array<u32>,
-    seg_tile_begin: &Array<u32>,
-    seg_left: &mut Array<u32>,
+    ridx: &[u32],
+    out: &mut [u32],
+    gidx: &[u32],
+    gidx_t: &[u32],
+    cut_ptrs: &[u32],
+    cat_bits: &[u32],
+    tile_seg: &[u32],
+    tile_off: &[u32],
+    tile_left: &[u32],
+    seg_begin: &[u32],
+    seg_len: &[u32],
+    seg_fidx: &[u32],
+    seg_cond: &[i64],
+    seg_flags: &[u32],
+    seg_cat_base: &[u32],
+    seg_tile_begin: &[u32],
+    seg_left: &mut [u32],
     row_stride: u32,
     n_rows: u32,
     base_rowid: u32,
@@ -444,8 +444,8 @@ pub fn scatter_tile_kernel(
             total_acc.store(total_acc.read() + cnt);
             k.store(k.read() + step);
         }
-        let mut s_base = SharedMemory::<u32>::new(block);
-        let mut s_total = SharedMemory::<u32>::new(block);
+        let mut s_base = Shared::<[u32]>::new_slice(block);
+        let mut s_total = Shared::<[u32]>::new_slice(block);
         if coop {
             let t = UNIT_POS_X as usize;
             s_base[t] = base_acc.read();
@@ -474,11 +474,11 @@ pub fn scatter_tile_kernel(
 
         if coop {
             let off = toff + UNIT_POS_X;
-            let mut s_flag = SharedMemory::<u32>::new(block);
+            let mut s_flag = Shared::<[u32]>::new_slice(block);
             let t = UNIT_POS_X as usize;
 
             let live = off < len;
-            let row = if live { ridx[(begin + off) as usize] } else { 0u32.into() };
+            let row = if live { ridx[(begin + off) as usize] } else { 0u32 };
             let left = if live {
                 goes_left(
                     gidx,
@@ -501,7 +501,7 @@ pub fn scatter_tile_kernel(
                     bits,
                 )
             } else {
-                false.into()
+                false
             };
             s_flag[t] = u32::cast_from(left);
             sync_cube();
@@ -572,12 +572,12 @@ pub fn scatter_tile_kernel(
 /// barrier either way.
 #[cube(launch_unchecked)]
 pub fn commit_tile_kernel(
-    scratch: &Array<u32>,
-    ridx: &mut Array<u32>,
-    tile_seg: &Array<u32>,
-    tile_off: &Array<u32>,
-    seg_begin: &Array<u32>,
-    seg_len: &Array<u32>,
+    scratch: &[u32],
+    ridx: &mut [u32],
+    tile_seg: &[u32],
+    tile_off: &[u32],
+    seg_begin: &[u32],
+    seg_len: &[u32],
     #[comptime] block: usize,
 ) {
     // See `count_tile_kernel` for why an overprovisioned grid needs this guard.
@@ -603,7 +603,7 @@ pub fn commit_tile_kernel(
 
 /// A `u32` buffer of at least `n` words, reused from `slot` when it is wide
 /// enough and reallocated (and remembered) otherwise.
-fn grown<R: Runtime>(client: &ComputeClient<R>, slot: &mut Option<(usize, Handle)>, n: usize) -> Handle {
+fn grown(client: &Client, slot: &mut Option<(usize, Handle)>, n: usize) -> Handle {
     match slot {
         Some((cap, h)) if *cap >= n => h.clone(),
         _ => {
@@ -631,8 +631,8 @@ pub struct SegmentSplit {
 }
 
 /// Device-resident row index, partitioned by node.
-pub struct RowPartitioner<R: Runtime> {
-    client: ComputeClient<R>,
+pub struct RowPartitioner {
+    client: Client,
     /// The two row buffers a partition ping-pongs between.
     bufs: [Handle; 2],
     /// Which of `bufs` the last partition wrote — the one [`Self::ridx`]
@@ -648,9 +648,9 @@ pub struct RowPartitioner<R: Runtime> {
     seg_left: Option<(usize, Handle)>,
 }
 
-impl<R: Runtime> RowPartitioner<R> {
+impl RowPartitioner {
     /// Start with `rows` in the single root segment.
-    pub fn new(client: ComputeClient<R>, rows: &[u32]) -> Self {
+    pub fn new(client: Client, rows: &[u32]) -> Self {
         let ridx = client.create_from_slice(bytemuck::cast_slice(rows));
         let scratch = client.empty(rows.len().max(1) * size_of::<u32>());
         let side = vec![0; rows.len()];
@@ -670,17 +670,17 @@ impl<R: Runtime> RowPartitioner<R> {
     /// Written by a kernel: building the index on the host and uploading it
     /// was 2 MB a tree at 500 000 rows, and the largest single item of the
     /// root step on a T4 (`docs/gpu-benchmarks.md`).
-    pub fn all_rows(client: ComputeClient<R>, n_rows: usize) -> Self {
+    pub fn all_rows(client: Client, n_rows: usize) -> Self {
         let ridx = client.empty(n_rows.max(1) * size_of::<u32>());
         if n_rows > 0 {
             let (count, dim) = launch::elementwise(&client, n_rows);
             // SAFETY: the kernel guards its index against `n`.
             unsafe {
-                iota_kernel::launch_unchecked::<R>(
+                iota_kernel::launch_unchecked(
                     &client,
                     count,
                     dim,
-                    ArrayArg::from_raw_parts(ridx.clone(), n_rows),
+                    BufferArg::from_raw_parts(ridx.clone(), n_rows),
                     n_rows as u32,
                 );
             }
@@ -852,14 +852,14 @@ impl<R: Runtime> RowPartitioner<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            count_tile_kernel::launch_unchecked::<R>(
+            count_tile_kernel::launch_unchecked(
                 c,
                 tile_count.clone(),
                 tile_dim,
-                ArrayArg::from_raw_parts(src.clone(), self.n_rows),
-                ArrayArg::from_raw_parts(ell.gidx.clone(), ell.gidx_len),
-                ArrayArg::from_raw_parts(ell.gidx_t.clone(), ell.gidx_t_len),
-                ArrayArg::from_raw_parts(ell.cut_ptrs.clone(), ell.n_cuts),
+                BufferArg::from_raw_parts(src.clone(), self.n_rows),
+                BufferArg::from_raw_parts(ell.gidx.clone(), ell.gidx_len),
+                BufferArg::from_raw_parts(ell.gidx_t.clone(), ell.gidx_t_len),
+                BufferArg::from_raw_parts(ell.cut_ptrs.clone(), ell.n_cuts),
                 tables.arg(t_cat_bits, cat_bits.len()),
                 tables.arg(t_tile_seg, n_tiles),
                 tables.arg(t_tile_off, n_tiles),
@@ -869,7 +869,7 @@ impl<R: Runtime> RowPartitioner<R> {
                 tables.arg(t_seg_cond, n_seg),
                 tables.arg(t_seg_flags, n_seg),
                 tables.arg(t_seg_cat_base, n_seg),
-                ArrayArg::from_raw_parts(d_tile_left.clone(), n_tiles),
+                BufferArg::from_raw_parts(d_tile_left.clone(), n_tiles),
                 ell.row_stride,
                 ell.n_rows as u32,
                 ell.base_rowid,
@@ -885,19 +885,19 @@ impl<R: Runtime> RowPartitioner<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            scatter_tile_kernel::launch_unchecked::<R>(
+            scatter_tile_kernel::launch_unchecked(
                 c,
                 tile_count,
                 tile_dim,
-                ArrayArg::from_raw_parts(src, self.n_rows),
-                ArrayArg::from_raw_parts(dst, self.n_rows),
-                ArrayArg::from_raw_parts(ell.gidx.clone(), ell.gidx_len),
-                ArrayArg::from_raw_parts(ell.gidx_t.clone(), ell.gidx_t_len),
-                ArrayArg::from_raw_parts(ell.cut_ptrs.clone(), ell.n_cuts),
+                BufferArg::from_raw_parts(src, self.n_rows),
+                BufferArg::from_raw_parts(dst, self.n_rows),
+                BufferArg::from_raw_parts(ell.gidx.clone(), ell.gidx_len),
+                BufferArg::from_raw_parts(ell.gidx_t.clone(), ell.gidx_t_len),
+                BufferArg::from_raw_parts(ell.cut_ptrs.clone(), ell.n_cuts),
                 tables.arg(t_cat_bits, cat_bits.len()),
                 tables.arg(t_tile_seg, n_tiles),
                 tables.arg(t_tile_off, n_tiles),
-                ArrayArg::from_raw_parts(d_tile_left, n_tiles),
+                BufferArg::from_raw_parts(d_tile_left, n_tiles),
                 tables.arg(t_seg_begin, n_seg),
                 tables.arg(t_seg_len, n_seg),
                 tables.arg(t_seg_fidx, n_seg),
@@ -905,7 +905,7 @@ impl<R: Runtime> RowPartitioner<R> {
                 tables.arg(t_seg_flags, n_seg),
                 tables.arg(t_seg_cat_base, n_seg),
                 tables.arg(t_seg_tile_begin, n_seg + 1),
-                ArrayArg::from_raw_parts(d_seg_left.clone(), n_seg),
+                BufferArg::from_raw_parts(d_seg_left.clone(), n_seg),
                 ell.row_stride,
                 ell.n_rows as u32,
                 ell.base_rowid,
@@ -966,16 +966,16 @@ impl<R: Runtime> RowPartitioner<R> {
         // SAFETY: the kernel guards every index against the lengths it is
         // given; see the `gpu` module docs on unchecked launches.
         unsafe {
-            commit_tile_kernel::launch_unchecked::<R>(
+            commit_tile_kernel::launch_unchecked(
                 c,
                 launch::cubes_1d(c, n_tiles as u32),
                 tile_dim,
-                ArrayArg::from_raw_parts(self.bufs[1 - cur].clone(), self.n_rows),
-                ArrayArg::from_raw_parts(self.bufs[cur].clone(), self.n_rows),
-                ArrayArg::from_raw_parts(d_tile_seg, n_tiles),
-                ArrayArg::from_raw_parts(d_tile_off, n_tiles),
-                ArrayArg::from_raw_parts(d_seg_begin, n_seg),
-                ArrayArg::from_raw_parts(d_seg_len, n_seg),
+                BufferArg::from_raw_parts(self.bufs[1 - cur].clone(), self.n_rows),
+                BufferArg::from_raw_parts(self.bufs[cur].clone(), self.n_rows),
+                BufferArg::from_raw_parts(d_tile_seg, n_tiles),
+                BufferArg::from_raw_parts(d_tile_off, n_tiles),
+                BufferArg::from_raw_parts(d_seg_begin, n_seg),
+                BufferArg::from_raw_parts(d_seg_len, n_seg),
                 block as usize,
             );
         }

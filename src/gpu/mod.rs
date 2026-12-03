@@ -3,10 +3,11 @@
 //!
 //! # One kernel body, every runtime
 //!
-//! Every kernel here is generic over `R: Runtime` and every launch takes its
-//! geometry from [`launch`], so the same source runs unchanged on CUDA, on
-//! wgpu (Vulkan or Metal), and on the CubeCL CPU runtime. Which one a build
-//! gets is the ladder in [`DefaultRuntime`]; [`BACKEND`] names it at run time,
+//! Every kernel here launches on a runtime-erased CubeCL `Client` and every
+//! launch takes its geometry from [`launch`], so the same source runs
+//! unchanged on CUDA, on wgpu (Vulkan or Metal), and on the CubeCL CPU
+//! runtime. Which one a build gets is the ladder in [`DefaultRuntime`] (and
+//! [`default_client`]); [`BACKEND`] names it at run time,
 //! so a fit never has to guess what it just ran on.
 //!
 //! They do not execute a kernel the same way, and two differences reach into
@@ -16,10 +17,10 @@
 //!   each resident workgroup its own slice of on-chip shared storage. The CPU
 //!   runtime instead compiles the kernel body inside `for` loops over
 //!   `CUBE_POS_{Z,Y,X}`, runs one OS thread per *unit*, and allocates
-//!   `SharedMemory` **once for the whole launch** — so every cube reuses the
+//!   shared memory (`Shared<[T]>`) **once for the whole launch** — so every cube reuses the
 //!   same buffer. A unit that finishes cube `i` and loops on to cube `i + 1`
 //!   will overwrite shared memory that a slower unit is still reading. Every
-//!   kernel below that declares `SharedMemory` therefore ends with a trailing
+//!   kernel below that declares shared memory therefore ends with a trailing
 //!   [`sync_cube`], which pins all units to the current cube before any of them
 //!   advances. It costs one barrier per cube on a GPU, where it is redundant,
 //!   and it is what makes the CPU runtime give the same answer at all.
@@ -75,7 +76,7 @@ pub mod sketch;
 pub mod tables;
 pub mod tuning;
 
-use cubecl::prelude::{ComputeClient, Runtime};
+use cubecl::prelude::Client;
 use cubecl::server::Handle;
 
 /// The CubeCL runtime this build's kernels run on.
@@ -100,6 +101,13 @@ use cubecl::server::Handle;
 /// machine with no GPU toolchain at all: `cubecl/cpu` is a pure-Rust MLIR JIT
 /// with no system dependency, where `cargo test` exercises the same kernel
 /// source a CUDA fit runs. It is the slow rung, not a second implementation.
+/// (Since CubeCL 0.11 its build script downloads a prebuilt LLVM bundle from
+/// GitHub releases into `~/.cache/tracel` on first build; behind a
+/// TLS-intercepting proxy, fetch it there yourself and set
+/// `TRACEL_LLVM_BUNDLER_SKIP_CHECKSUM_DOWNLOAD=1`.)
+///
+/// Kernels no longer name this type: CubeCL 0.11 launches on a runtime-erased
+/// `Client`. It is kept to name the backend a build resolved to.
 #[cfg(feature = "cuda")]
 pub type DefaultRuntime = cubecl::cuda::CudaRuntime;
 #[cfg(all(any(feature = "vulkan", feature = "metal"), not(feature = "cuda")))]
@@ -146,16 +154,13 @@ pub const BACKEND: &str = if cfg!(feature = "cuda") {
 /// CUDA is answered by name rather than by the type table. Every CUDA device
 /// has `double`, and every `f64` kernel here compiles and runs through NVRTC
 /// (the CUDA oracle and the T4 training runs are the proof), but
-/// `cubecl-cuda` 0.10 leaves `F64` out of `register_supported_types` over a
+/// `cubecl-cuda` 0.10 left `F64` out of `register_supported_types` over a
 /// matmul problem of its own ("Causes CUDA_ERROR_INVALID_VALUE for matmul,
 /// disabling until that can be investigated"). Trusting that table on CUDA
 /// refused every device fit with `NoF64Support` on a card that fits fine.
-pub fn supports_f64<R: cubecl::prelude::Runtime>(
-    client: &cubecl::prelude::ComputeClient<R>,
-) -> bool {
-    use cubecl::ir::{ElemType, FloatKind, StorageType};
-    R::name(client) == "cuda"
-        || client.properties().supports_type(StorageType::Scalar(ElemType::Float(FloatKind::F64)))
+pub fn supports_f64(client: &Client) -> bool {
+    use cubecl::ir::{ElemType, FloatKind};
+    client.name() == "cuda" || client.properties().supports_type(ElemType::Float(FloatKind::F64))
 }
 
 /// Turn on CubeCL's on-disk kernel cache, once per process, unless a
@@ -168,9 +173,11 @@ pub fn supports_f64<R: cubecl::prelude::Runtime>(
 /// 1.5 s of a 3.6 s twenty-round fit at 500 000 × 50 — more than the fit's
 /// own device work, and a cost upstream never pays because its kernels ship
 /// precompiled. The cache key is the kernel's type, comptime arguments and
-/// cube dimensions, so it is stable across processes; `Global` puts it in
-/// the user's configuration directory, where it survives the working
-/// directory changing.
+/// cube dimensions, so it is stable across processes; `Global` puts the
+/// environment that holds it in the user's cache directory, where it survives
+/// the working directory changing. Since CubeCL 0.11 the cache is a flag and
+/// its location is the active environment's `path`, so a configuration that
+/// turns the cache on itself keeps the location it chose.
 fn enable_kernel_cache() {
     use cubecl::config::{CubeClRuntimeConfig, RuntimeConfig, cache::CacheConfig};
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -186,8 +193,9 @@ fn enable_kernel_cache() {
             return;
         }
         let mut config = CubeClRuntimeConfig::from_current_dir().override_from_env();
-        if config.compilation.cache.is_none() {
-            config.compilation.cache = Some(CacheConfig::Global);
+        if !config.compilation.cache {
+            config.compilation.cache = true;
+            config.environment.path = CacheConfig::Global;
         }
         CubeClRuntimeConfig::set(config);
     });
@@ -216,29 +224,29 @@ pub fn warm_up(ordinal: usize) {
     let _ = ordinal;
 }
 
-pub fn default_client(ordinal: usize) -> cubecl::prelude::ComputeClient<DefaultRuntime> {
-    use cubecl::prelude::Runtime;
+pub fn default_client(ordinal: usize) -> Client {
     enable_kernel_cache();
     #[cfg(feature = "cuda")]
-    {
+    let device = {
         tables::cuda_direct::ORDINAL.store(ordinal, std::sync::atomic::Ordering::Relaxed);
-        DefaultRuntime::client(&cubecl::cuda::CudaDevice::new(ordinal))
-    }
+        cubecl::Device::Cuda(cubecl::device::CudaDevice::new(ordinal))
+    };
     #[cfg(all(any(feature = "vulkan", feature = "metal"), not(feature = "cuda")))]
-    {
+    let device = {
         let _ = ordinal;
-        DefaultRuntime::client(&cubecl::wgpu::WgpuDevice::default())
-    }
+        cubecl::Device::Wgpu(cubecl::device::WgpuDevice::default())
+    };
     #[cfg(all(
         feature = "cpu",
         not(feature = "vulkan"),
         not(feature = "metal"),
         not(feature = "cuda")
     ))]
-    {
+    let device = {
         let _ = ordinal;
-        DefaultRuntime::client(&cubecl::cpu::CpuDevice)
-    }
+        cubecl::Device::Cpu(cubecl::device::CpuDevice)
+    };
+    device.client()
 }
 
 /// Single-precision gradient pair, mirrors `xgboost::GradientPair`.
@@ -345,15 +353,15 @@ impl DeviceHistogram {
 /// that queued it — the split a profiler of either side alone cannot give —
 /// at the price of the overlap between phases, which is why it is not on by
 /// default. A level's marks accumulate into one line per tree.
-pub(crate) struct PhaseLog<R: Runtime> {
-    client: Option<ComputeClient<R>>,
+pub(crate) struct PhaseLog {
+    client: Option<Client>,
     last: std::time::Instant,
     start: std::time::Instant,
     acc: Vec<(&'static str, std::time::Duration, u32)>,
 }
 
-impl<R: Runtime> PhaseLog<R> {
-    pub(crate) fn new(client: ComputeClient<R>) -> Self {
+impl PhaseLog {
+    pub(crate) fn new(client: Client) -> Self {
         let now = std::time::Instant::now();
         let enabled = std::env::var_os("XGB_PHASES").is_some();
         Self { client: enabled.then_some(client), last: now, start: now, acc: Vec::new() }
